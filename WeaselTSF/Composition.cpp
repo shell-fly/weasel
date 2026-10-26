@@ -158,12 +158,18 @@ class CGetTextExtentEditSession : public CEditSession {
 
 STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   com_ptr<ITfInsertAtSelection> pInsertAtSelection;
-  com_ptr<ITfRange> pRangeComposition;
-  ITfRange* pRange;
+  /* pRange used to be a raw ITfRange* that nobody ever released, so both
+     branches below leaked one reference per call. As a CComPtr it is released
+     on scope exit. */
+  com_ptr<ITfRange> pRange;
   RECT rc;
   BOOL fClipped;
-  TF_SELECTION selection;
-  ULONG nSelection;
+  /* GetSelection() can return S_OK while leaving this struct untouched (a fresh
+     context with no selection at all), so it must not be read uninitialised:
+     the old code handed stack garbage to GetTextExt() as if it were an
+     ITfRange*. */
+  TF_SELECTION selection = {};
+  ULONG nSelection = 0;
 
   if (FAILED(_pContext->QueryInterface(IID_ITfInsertAtSelection,
                                        (LPVOID*)&pInsertAtSelection)))
@@ -177,8 +183,15 @@ STDMETHODIMP CGetTextExtentEditSession::DoEditSession(TfEditCookie ec) {
   } else {
     // composition end
     // note: selection.range is always an empty range
-    pRange = selection.range;
+    // CComPtr takes the reference that GetSelection added, which the old
+    // assignment to a raw pointer used to drop on the floor.
+    pRange.Attach(selection.range);
   }
+
+  /* Nothing to measure and no composition to fall back on: there is no
+     meaningful caret rectangle to publish, so leave the last one alone. */
+  if (pRange == nullptr)
+    return S_OK;
 
   if ((_pContextView->GetTextExt(ec, pRange, &rc, &fClipped)) == S_OK &&
       (rc.left != 0 || rc.top != 0)) {

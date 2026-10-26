@@ -241,4 +241,15 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   std::shared_ptr<weasel::Context> _pendingUIContext;
   weasel::Status _pendingUIStatus;
   bool _hasPendingUI = false;
+
+  /* Reentrancy guard.
+   * ITfCompartment::SetValue notifies sinks synchronously, so writing a
+   * compartment from _UpdateLanguageBar re-enters _HandleCompartment right
+   * away. The OPENCLOSE branch there calls ClearComposition(), which wipes the
+   * text currently being composed -- that is what makes inline preedit look
+   * broken -- and the two compartments keep re-triggering each other. The flag
+   * is set only around our own writes, so changes coming from outside (a system
+   * hotkey, another module calling ImmSetOpenStatus/ImmSetConversionStatus, a
+   * click on the language bar) are still handled normally. */
+  BOOL _syncingCompartment = false;
 };

@@ -402,7 +402,11 @@ void WeaselTSF::_UninitLanguageBar() {
 void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
   if (!_pLangBarButton)
     return;
-  DWORD flags;
+  /* Start from a known value. _GetCompartmentDWORD leaves the out parameter
+     alone when the compartment holds VT_EMPTY (a brand new input context), and
+     writing that stack garbage back together with the TF_CONVERSIONMODE_* bits
+     is what makes the half/full shape icon jump around at random. */
+  DWORD flags = 0;
   _GetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
   if (stat.ascii_mode)
     flags &= (~TF_CONVERSIONMODE_NATIVE);
@@ -412,7 +416,27 @@ void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
     flags |= TF_CONVERSIONMODE_FULLSHAPE;
   else
     flags &= (~TF_CONVERSIONMODE_FULLSHAPE);
+
+  /* SetValue calls our compartment sink synchronously. Marking the write as
+     ours lets _HandleCompartment ignore that echo, which would otherwise clear
+     the composition in progress (inline preedit disappearing right after it
+     appeared) and set off a feedback loop between the two compartments. */
+  _syncingCompartment = TRUE;
   _SetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+
+  /* The engine's ascii_mode is the single source of truth in this mode, so
+     mirror it into the Windows-level keyboard open/close compartment. Without
+     that, the language bar, the taskbar input indicator and any tool that can
+     only read TSF compartments (ImTip and friends) keep showing a state the
+     engine has already left behind.
+     In _isToOpenClose mode the keyboard switch *is* the source of truth, so it
+     must not be overwritten from here. */
+  if (!_isToOpenClose) {
+    BOOL open = !stat.ascii_mode;
+    if (_IsKeyboardOpen() != open)
+      _SetKeyboardOpen(open);
+  }
+  _syncingCompartment = FALSE;
 
   _pLangBarButton->UpdateWeaselStatus(stat);
 }

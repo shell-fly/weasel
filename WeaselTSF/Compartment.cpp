@@ -164,13 +164,18 @@ HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
   com_ptr<ITfCompartmentMgr> pCompMgr;
 
   if (_pThreadMgr->QueryInterface(&pCompMgr) == S_OK) {
-    ITfCompartment* pCompartment;
+    ITfCompartment* pCompartment = nullptr;
     if (pCompMgr->GetCompartment(GUID_COMPARTMENT_KEYBOARD_OPENCLOSE,
                                  &pCompartment) == S_OK) {
       VARIANT var;
       var.vt = VT_I4;
       var.lVal = fOpen;
       hr = pCompartment->SetValue(_tfClientId, &var);
+      /* This Release was missing: every call leaked one reference on the
+         compartment. It used to be rare, but _UpdateLanguageBar now mirrors
+         ascii_mode into this compartment on every status update, so the leak
+         would otherwise run at keystroke rate. */
+      pCompartment->Release();
     }
   }
 
@@ -179,9 +184,14 @@ HRESULT WeaselTSF::_SetKeyboardOpen(BOOL fOpen) {
 
 HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
   HRESULT hr = E_FAIL;
+  /* Hand the caller a defined value even when the compartment turns out to be
+     VT_EMPTY or unreadable: both callers OR the result into TF_CONVERSIONMODE_*
+     and write it straight back, so uninitialised stack memory used to end up
+     published as the half/full shape state. */
+  value = 0;
   com_ptr<ITfCompartmentMgr> pComMgr;
   if (_pThreadMgr->QueryInterface(&pComMgr) == S_OK) {
-    ITfCompartment* pCompartment;
+    ITfCompartment* pCompartment = nullptr;
     if (pComMgr->GetCompartment(guid, &pCompartment) == S_OK) {
       VARIANT var;
       if (pCompartment->GetValue(&var) == S_OK) {
@@ -190,8 +200,11 @@ HRESULT WeaselTSF::_GetCompartmentDWORD(DWORD& value, const GUID guid) {
         else
           hr = S_FALSE;
       }
+      /* Release belongs inside the branch that actually obtained a
+         compartment; the old placement called Release on an uninitialised
+         pointer whenever GetCompartment failed. */
+      pCompartment->Release();
     }
-    pCompartment->Release();
   }
   return hr;
 }
@@ -200,14 +213,14 @@ HRESULT WeaselTSF::_SetCompartmentDWORD(const DWORD& value, const GUID guid) {
   HRESULT hr = S_OK;
   com_ptr<ITfCompartmentMgr> pComMgr;
   if (_pThreadMgr->QueryInterface(&pComMgr) == S_OK) {
-    ITfCompartment* pCompartment;
+    ITfCompartment* pCompartment = nullptr;
     if (pComMgr->GetCompartment(guid, &pCompartment) == S_OK) {
       VARIANT var;
       var.vt = VT_I4;
       var.lVal = value;
       hr = pCompartment->SetValue(_tfClientId, &var);
+      pCompartment->Release();
     }
-    pCompartment->Release();
   }
   return hr;
 }
@@ -242,6 +255,16 @@ void WeaselTSF::_UninitCompartment() {
 }
 
 HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
+  /* Drop the echo of a compartment write started by _UpdateLanguageBar itself.
+     Without this, mirroring the engine state re-enters here, the OPENCLOSE
+     branch below calls ClearComposition() and wipes the text being composed --
+     which is exactly the "inline preedit gets cleared as soon as it appears"
+     symptom -- and the two compartments go on triggering each other in a loop.
+     Only our own writes are flagged, so external changes still fall through
+     normally. */
+  if (_syncingCompartment)
+    return S_OK;
+
   if (IsEqualGUID(guidCompartment, GUID_COMPARTMENT_KEYBOARD_OPENCLOSE)) {
     if (_isToOpenClose) {
       BOOL isOpen = _IsKeyboardOpen();
@@ -253,8 +276,15 @@ HRESULT WeaselTSF::_HandleCompartment(REFGUID guidCompartment) {
       _EnableLanguageBar(isOpen);
       _UpdateLanguageBar(_status);
     } else {
-      _status.ascii_mode = !_status.ascii_mode;
-      _SetKeyboardOpen(true);
+      /* Derive ascii_mode from the keyboard switch instead of blindly negating
+         it: the compartment has already been changed by whoever sent this
+         notification (a system hotkey, the language bar, ImmSetOpenStatus), so
+         reading it back is both correct and idempotent. Negating a local copy
+         loses track of it as soon as two sources toggle in quick succession.
+         The old _SetKeyboardOpen(true) is gone too -- it was decoupling the
+         keyboard state from ascii_mode, which is the other half of the same
+         bug. */
+      _status.ascii_mode = !_IsKeyboardOpen();
       if (_pLangBarButton && _pLangBarButton->IsLangBarDisabled())
         _EnableLanguageBar(true);
       _HandleLangBarMenuSelect(_status.ascii_mode

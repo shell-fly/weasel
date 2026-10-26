@@ -42,6 +42,14 @@ STDMETHODIMP WeaselTSF::OnEndEdit(ITfContext* pContext,
           pRangeComposition->Release();
         }
       }
+    } else {
+      /* Not composing: still refresh the caret rectangle.
+       * The status tip has to be drawn next to the text insertion point at the
+       * very moment ascii_mode flips, and that moment is exactly when nothing
+       * is composed -- so if we only reported the position while composing, the
+       * tip would have no coordinates to follow and would fall back to the
+       * mouse pointer. */
+      _UpdateCompositionWindow(pContext);
     }
   }
 
