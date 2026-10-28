@@ -47,6 +47,13 @@ UI::~UI() {
 BOOL UI::IsShown() const {
   return pimpl_ && pimpl_->IsShown();
 }
+// Whether the panel window exists at all. The TSF side needs this to tell
+// "no window yet" from "window created but hidden": showing a status tip must
+// create the window with the *current* style, and reusing an existing one must
+// not rebuild it and lose the position already reported by the app.
+BOOL UI::IsWindow() const {
+  return pimpl_ && pimpl_->panel.IsWindow();
+}
 void UI::UpdateInputPosition(RECT const& rc) {
   if (pimpl_ && pimpl_->panel.IsWindow()) {
     pimpl_->panel.MoveTo(rc);

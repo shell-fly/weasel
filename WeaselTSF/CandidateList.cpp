@@ -205,6 +205,15 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     _ui->style().client_caps &= ~weasel::INLINE_PREEDIT_CAPABLE;
   }
 
+  // Compare before storing. The first status seen in this context is a
+  // baseline, not a change, so it must not raise a tip: users would get a
+  // spurious icon every time they switch into the IME.
+  const bool mode_changed =
+      _has_last_status && (_last_status.ascii_mode != status.ascii_mode ||
+                           _last_status.full_shape != status.full_shape);
+  _last_status = status;
+  _has_last_status = true;
+
   /// In UWP, candidate window will only be shown
   /// if it is owned by active view window
   //_UpdateOwner();
@@ -212,17 +221,47 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   if (_uiStarted)
     _UpdateUIElement();
 
-  if (status.composing)
+  if (status.composing) {
+    // Composition takes the window back; a lingering tip must not sit in the
+    // area where the preedit is drawn.
+    _status_tip = false;
     Show(_pbShow);
-  else
+    return;
+  }
+  if (mode_changed) {
+    _ShowStatusTip();
+    return;
+  }
+  if (_status_tip) {
+    const UIStyle& style = _ui->style();
+    if (style.status_persistent)
+      return;
+    // The panel hides itself when its auto-hide timer fires; hiding earlier
+    // here would cut the countdown short, which is what made a timed tip flash
+    // instead of staying for show_notifications_time.
+    if (_ui->IsCountingDown())
+      return;
+    _status_tip = false;
     Show(FALSE);
+    return;
+  }
+  Show(FALSE);
 }
 
 void CCandidateList::UpdateStyle(const UIStyle& sty) {
+  // Keep the private copy in sync: _EnsureUIWindow() and StartUI() push _style
+  // into a freshly created window, so a stale copy would resurrect default
+  // metrics (font, colors, status_alpha) after the window is rebuilt.
+  _style = sty;
   _ui->style() = sty;
 }
 
 void CCandidateList::UpdateInputPosition(RECT const& rc) {
+  // Remember it even when there is no window yet: a status tip raised before
+  // the first composition has nothing else to position itself by.
+  _last_input_pos = rc;
+  _has_input_pos =
+      !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
   _ui->UpdateInputPosition(rc);
 }
 
@@ -349,6 +388,8 @@ void CCandidateList::_DisposeUIWindow() {
   }
 
   _ui->Destroy();
+  // The window is gone; a later repaint must not believe a tip is still up.
+  _status_tip = false;
 }
 
 void CCandidateList::_DisposeUIWindowAll() {
@@ -359,11 +400,56 @@ void CCandidateList::_DisposeUIWindowAll() {
   // call _ui->Destroy(true) to clean resources
   _ui->Destroy(true);
   _ui_warmed_up = false;
+  _status_tip = false;
 }
 
 void CCandidateList::_MakeUIWindow() {
+  // Idempotent on purpose: StartUI() runs on every BeginUIElement, and
+  // re-Creating an existing window would discard the insertion point already
+  // reported by the host and rebuild the render resources behind it.
+  if (_ui->IsWindow())
+    return;
   HWND p = _GetActiveWnd();
   _ui->Create(p);
+}
+
+void CCandidateList::_EnsureUIWindow() {
+  if (_ui->IsWindow())
+    return;
+  _ui->style() = _style;
+  _MakeUIWindow();
+  if (_ui->hwnd() != nullptr && !_ui_warmed_up) {
+    // Warm up render resources before the first visible paint, exactly as
+    // StartUI() does for the candidate path; without it the very first tip
+    // pops in with an unthemed background.
+    _ui->Refresh();
+    _ui->Hide();
+    _ui_warmed_up = true;
+  }
+}
+
+void CCandidateList::_ShowStatusTip() {
+  const UIStyle& style = _ui->style();
+  if (style.status_alpha == 0) {
+    // Fully transparent is the user's way of turning the tip off; do not even
+    // create a window for it.
+    _status_tip = false;
+    Show(FALSE);
+    return;
+  }
+  _EnsureUIWindow();
+  if (!_ui->IsWindow())
+    return;
+  if (_has_input_pos)
+    _ui->UpdateInputPosition(_last_input_pos);
+  // A zero timeout already means "do not auto hide" in the semantics of
+  // show_notifications_time, which is what a persistent tip wants as well.
+  const int ms = style.status_notify_time;
+  if (style.status_persistent || ms <= 0)
+    Show(TRUE);
+  else
+    _ui->ShowWithTimeout(static_cast<size_t>(ms));
+  _status_tip = true;
 }
 
 void WeaselTSF::_UpdateUI(const Context& ctx, const Status& status) {

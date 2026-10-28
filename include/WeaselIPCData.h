@@ -229,6 +229,16 @@ struct UIStyle {
   bool inline_preedit;
   bool display_tray_icon;
   bool ascii_tip_follow_cursor;
+  // Status tip drawn next to the caret when ascii/full-half mode changes.
+  // status_alpha is the icon opacity in 0..255; status_persistent keeps the
+  // tip up until composition starts or the window loses focus, instead of
+  // hiding it after show_notifications_time.
+  int status_alpha;
+  bool status_persistent;
+  // How long a non-persistent status tip stays up, in ms. Carried in the style
+  // because the panel lives in the client process (TSF side) while the value is
+  // read from weasel.yaml in the server, and TSF must not parse yaml itself.
+  int status_notify_time;
   bool paging_on_scroll;
   bool enhanced_position;
   bool click_to_capture;
@@ -307,6 +317,9 @@ struct UIStyle {
         inline_preedit(false),
         display_tray_icon(false),
         ascii_tip_follow_cursor(false),
+        status_alpha(255),
+        status_persistent(false),
+        status_notify_time(1200),
         paging_on_scroll(false),
         enhanced_position(false),
         click_to_capture(false),
@@ -384,6 +397,9 @@ struct UIStyle {
         inline_preedit != st.inline_preedit || mark_text != st.mark_text ||
         display_tray_icon != st.display_tray_icon ||
         ascii_tip_follow_cursor != st.ascii_tip_follow_cursor ||
+        status_alpha != st.status_alpha ||
+        status_persistent != st.status_persistent ||
+        status_notify_time != st.status_notify_time ||
         current_zhung_icon != st.current_zhung_icon ||
         current_ascii_icon != st.current_ascii_icon ||
         current_half_icon != st.current_half_icon ||
@@ -449,6 +465,9 @@ void serialize(Archive& ar, weasel::UIStyle& s, const unsigned int version) {
   ar & s.preedit_type;
   ar & s.display_tray_icon;
   ar & s.ascii_tip_follow_cursor;
+  ar & s.status_alpha;
+  ar & s.status_persistent;
+  ar & s.status_notify_time;
   ar & s.current_zhung_icon;
   ar & s.current_ascii_icon;
   ar & s.current_half_icon;

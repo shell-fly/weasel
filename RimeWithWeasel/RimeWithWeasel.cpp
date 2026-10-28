@@ -1129,6 +1129,15 @@ void LoadWeaselUIStyle(RimeConfig* config,
     str = std::regex_replace(str, std::wregex(L"\\s*(,|:|^|$)\\s*"), L"$1");
   };
   const std::function<void(int&)> _abs = [](int& value) { value = abs(value); };
+  const std::function<void(int&)> _clamp255 = [](int& value) {
+    value = std::clamp(value, 0, 255);
+  };
+  // windows.h defines max as a macro in this translation unit, so std::max(0,
+  // value) does not parse (C2589). std::clamp is unaffected.
+  const std::function<void(int&)> _nonneg = [](int& value) {
+    if (value < 0)
+      value = 0;
+  };
   // get font faces
   _RimeGetIntStr(config, "style/font_face", style.font_face, 0, 0, rmspace);
   std::wstring* const pFallbackFontFace = initialize ? &style.font_face : NULL;
@@ -1188,6 +1197,17 @@ void LoadWeaselUIStyle(RimeConfig* config,
                style.display_tray_icon);
   _RimeGetBool(config, "style/ascii_tip_follow_cursor", initialize,
                style.ascii_tip_follow_cursor);
+  _RimeGetIntStr(config, "style/status_alpha", style.status_alpha, 0, 0,
+                 _clamp255);
+  _RimeGetBool(config, "style/status_persistent", initialize,
+               style.status_persistent);
+  // Reuse the existing user-facing key so no new setting is needed: the top
+  // level show_notifications_time already means "how long a notification
+  // stays", and style/status_notify_time overrides it for the status tip only.
+  // When the key is absent (a schema config rarely has it) _RimeGetIntStr
+  // leaves the value alone, so the base style's value survives.
+  _RimeGetIntStr(config, "show_notifications_time", style.status_notify_time,
+                 "style/status_notify_time", 0, _nonneg);
   _RimeGetBool(config, "style/horizontal", initialize, style.layout_type,
                UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_VERTICAL);
   _RimeGetBool(config, "style/paging_on_scroll", initialize,

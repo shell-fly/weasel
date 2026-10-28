@@ -36,6 +36,7 @@ class UI {
   void ShowWithTimeout(size_t millisec);
   BOOL IsCountingDown() const;
   BOOL IsShown() const;
+  BOOL IsWindow() const;
   // 重绘界面
   void Refresh();
   // Reattach an undragged preview window to its parent dialog.

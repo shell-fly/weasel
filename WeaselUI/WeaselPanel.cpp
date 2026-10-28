@@ -200,10 +200,21 @@ void WeaselPanel::MoveTo(RECT rc) {
   }
   if (m_style.ascii_tip_follow_cursor && m_ctx.empty() &&
       (!m_status.composing) && m_layout->ShouldDisplayStatusIcon()) {
-    POINT p;
-    ::GetCursorPos(&p);
-    RECT irc{p.x - STATUS_ICON_SIZE, p.y - STATUS_ICON_SIZE, p.x, p.y};
-    m_inputPos = irc;
+    // Follow the *insertion point*, not the mouse. The app reports the caret
+    // rectangle through TSF; only hosts that never report one (an empty rc)
+    // fall back to GetCursorPos, which otherwise parks the icon next to the
+    // pointer instead of the text being typed.
+    const bool reported_a_position =
+        !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
+    if (reported_a_position) {
+      m_inputPos = rc;
+      m_inputPos.bottom += 6;
+    } else {
+      POINT p;
+      ::GetCursorPos(&p);
+      m_inputPos =
+          RECT{p.x - STATUS_ICON_SIZE, p.y - STATUS_ICON_SIZE, p.x, p.y};
+    }
     _Reposition(true);
     RedrawWindow();
   } else if (!(rc.left == m_inputPos.left && rc.bottom != m_inputPos.bottom &&
@@ -482,7 +493,20 @@ void WeaselPanel::DoPaint() {
           iconRect.OffsetRect(0, m_offsety_preedit);
         D2D1_RECT_F iconRectf = D2D1::RectF(iconRect.left, iconRect.top,
                                             iconRect.right, iconRect.bottom);
-        m_pD2D->dc->DrawBitmap(pBitmap.Get(), iconRectf);
+        // status_alpha scales the icon opacity so a persistent tip does not
+        // hide the text under it. 255 maps to exactly 1.0f, which is the
+        // default of this overload, so existing setups draw pixel-identical to
+        // before. Clamp again here: a mismatched TSF DLL can still deliver a
+        // garbage style over IPC. Written without min/max because windows.h
+        // defines those as macros in this translation unit, which turns
+        // std::min(...) into a syntax error (C2589).
+        int alpha255 = m_style.status_alpha;
+        if (alpha255 < 0)
+          alpha255 = 0;
+        if (alpha255 > 255)
+          alpha255 = 255;
+        const float opacity = alpha255 / 255.0f;
+        m_pD2D->dc->DrawBitmap(pBitmap.Get(), iconRectf, opacity);
       }
     }
   }

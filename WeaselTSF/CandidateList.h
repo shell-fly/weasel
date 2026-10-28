@@ -76,6 +76,10 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   // for CCandidateList::Destroy(), when inputing app exit
   void _DisposeUIWindowAll();
   void _MakeUIWindow();
+  // Status tip: drawn next to the insertion point when ascii / full-half mode
+  // changes while nothing is being composed.
+  void _EnsureUIWindow();
+  void _ShowStatusTip();
 
   std::unique_ptr<weasel::UI> _ui;
   DWORD _cRef;
@@ -88,6 +92,15 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   bool _uiStarted = false;
   weasel::UIStyle _style;
   bool _ui_warmed_up = false;
+  // Last status seen by UpdateUI, so a real mode change can be told apart from
+  // a repaint of the same state.
+  weasel::Status _last_status;
+  bool _has_last_status = false;
+  // Last insertion point reported by the host application. A tip shown in a
+  // context where nothing has been composed yet has no other position to use.
+  RECT _last_input_pos = {};
+  bool _has_input_pos = false;
+  bool _status_tip = false;
 
   com_ptr<ITfContext> _pContextDocument;
 };
