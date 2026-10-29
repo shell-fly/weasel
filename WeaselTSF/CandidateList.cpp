@@ -437,6 +437,50 @@ void CCandidateList::_EnsureUIWindow() {
   }
 }
 
+bool CCandidateList::_TryWin32CaretPosition() {
+  /* Why not just use the TSF route: CGetTextExtentEditSession measures the
+     selection range inside an edit session, and in a context where nothing has
+     been composed it has nothing to measure, so it reports no rectangle at all
+     and the tip then waits forever (measured: after switching to "wait for the
+     rectangle", the tip stopped appearing in a fresh tab).
+     GetGUIThreadInfo answers synchronously and, for an ordinary edit control,
+     holds the real caret: measured in a blank Notepad tab, rcCaret was
+     (16,16,17,36) and moved to (38,16,39,36) after two characters were typed.
+   */
+  HWND hwnd = _GetActiveWnd();
+  if (hwnd == nullptr)
+    return false;
+
+  const DWORD tid = GetWindowThreadProcessId(hwnd, nullptr);
+  GUITHREADINFO gti = {sizeof(GUITHREADINFO)};
+  if (!GetGUIThreadInfo(tid, &gti) || gti.hwndCaret == nullptr)
+    return false;
+
+  const int w = gti.rcCaret.right - gti.rcCaret.left;
+  const int h = gti.rcCaret.bottom - gti.rcCaret.top;
+  if (w <= 0 || h <= 0)
+    return false;
+
+  /* rcCaret is in the client coordinates of hwndCaret, which is the control
+     that owns the caret -- not necessarily the window _GetActiveWnd() returned
+     (a Notepad tab is the frame, the caret belongs to its edit child). */
+  POINT pt = {gti.rcCaret.left, gti.rcCaret.bottom};
+  if (!ClientToScreen(gti.hwndCaret, &pt))
+    return false;
+
+  /* Only trust a caret that sits inside the window being typed into. A stale
+     queue or a host that hides its caret can leave rcCaret pointing anywhere,
+     and a tip at a wrong place is what this whole path is meant to avoid. */
+  RECT win;
+  if (!GetWindowRect(hwnd, &win) || pt.x < win.left || pt.x > win.right ||
+      pt.y < win.top || pt.y > win.bottom)
+    return false;
+
+  RECT rc = {pt.x, pt.y - h, pt.x + w, pt.y};
+  UpdateInputPosition(rc);
+  return _has_input_pos;
+}
+
 void CCandidateList::_ShowStatusTip() {
   const UIStyle& style = _ui->style();
   if (style.status_alpha == 0) {
@@ -447,13 +491,12 @@ void CCandidateList::_ShowStatusTip() {
     Show(FALSE);
     return;
   }
-  if (!_has_input_pos) {
-    /* No insertion point has ever been reported in this context, which is the
-       normal state of a freshly focused window: OnEndEdit only publishes the
-       caret when the selection changes. Creating the window now would place it
-       at (0,0) -- the corner of the screen, which is where this was observed --
-       so ask for the rectangle first and let UpdateInputPosition() show the tip
-       once it arrives. */
+  if (!_has_input_pos && !_TryWin32CaretPosition()) {
+    /* Nothing reported a caret yet, which is the normal state of a freshly
+       focused window: OnEndEdit only publishes it when the selection changes.
+       Creating the window now would place it at (0,0) -- the corner of the
+       screen, which is where this was observed -- so ask the TSF way and let
+       UpdateInputPosition() show the tip once the rectangle arrives. */
     if (_pContextDocument == nullptr)
       _GetActiveWnd();  // also captures the context we need below
     if (_pContextDocument != nullptr &&
@@ -461,9 +504,9 @@ void CCandidateList::_ShowStatusTip() {
       _tip_pending = true;
       return;
     }
-    /* No context to measure it in (some hosts do not support GetTextExt).
-       Falling through shows the tip at its default place, which is what this
-       code did before; silently dropping it would hide a real feature. */
+    /* No context to measure it in either. Falling through shows the tip at its
+       default place, which is what this code did before; silently dropping it
+       would hide a real feature. */
   }
   _tip_pending = false;
   _EnsureUIWindow();

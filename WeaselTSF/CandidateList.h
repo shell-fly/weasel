@@ -80,6 +80,7 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   // changes while nothing is being composed.
   void _EnsureUIWindow();
   void _ShowStatusTip();
+  bool _TryWin32CaretPosition();
 
   std::unique_ptr<weasel::UI> _ui;
   DWORD _cRef;
