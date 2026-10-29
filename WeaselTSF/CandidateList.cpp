@@ -225,6 +225,8 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     // Composition takes the window back; a lingering tip must not sit in the
     // area where the preedit is drawn.
     _status_tip = false;
+    // A tip still waiting for a position is no longer wanted either.
+    _tip_pending = false;
     Show(_pbShow);
     return;
   }
@@ -263,6 +265,13 @@ void CCandidateList::UpdateInputPosition(RECT const& rc) {
   _has_input_pos =
       !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
   _ui->UpdateInputPosition(rc);
+  // A tip that was waiting for exactly this: show it now that it can follow the
+  // insertion point. Do it after the position is stored, so the window is
+  // created already positioned instead of jumping from the screen corner.
+  if (_tip_pending && _has_input_pos) {
+    _tip_pending = false;
+    _ShowStatusTip();
+  }
 }
 
 void CCandidateList::Destroy() {
@@ -434,9 +443,29 @@ void CCandidateList::_ShowStatusTip() {
     // Fully transparent is the user's way of turning the tip off; do not even
     // create a window for it.
     _status_tip = false;
+    _tip_pending = false;
     Show(FALSE);
     return;
   }
+  if (!_has_input_pos) {
+    /* No insertion point has ever been reported in this context, which is the
+       normal state of a freshly focused window: OnEndEdit only publishes the
+       caret when the selection changes. Creating the window now would place it
+       at (0,0) -- the corner of the screen, which is where this was observed --
+       so ask for the rectangle first and let UpdateInputPosition() show the tip
+       once it arrives. */
+    if (_pContextDocument == nullptr)
+      _GetActiveWnd();  // also captures the context we need below
+    if (_pContextDocument != nullptr &&
+        _tsf->_UpdateCompositionWindow(_pContextDocument)) {
+      _tip_pending = true;
+      return;
+    }
+    /* No context to measure it in (some hosts do not support GetTextExt).
+       Falling through shows the tip at its default place, which is what this
+       code did before; silently dropping it would hide a real feature. */
+  }
+  _tip_pending = false;
   _EnsureUIWindow();
   if (!_ui->IsWindow())
     return;

@@ -101,6 +101,11 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   RECT _last_input_pos = {};
   bool _has_input_pos = false;
   bool _status_tip = false;
+  // A tip was asked for while no insertion point was known yet. The rectangle
+  // is only published when the selection changes, so a fresh context has none;
+  // showing then would park the window at (0,0). We ask for it and show when
+  // UpdateInputPosition() delivers it.
+  bool _tip_pending = false;
 
   com_ptr<ITfContext> _pContextDocument;
 };
