@@ -442,33 +442,54 @@ bool CCandidateList::_QueryWin32Caret(RECT* rc) {
   if (hwnd == nullptr)
     return false;
 
-  const DWORD tid = GetWindowThreadProcessId(hwnd, nullptr);
+  /* GetGUIThreadInfo answers for the *calling* thread's input queue. A TSF
+     callback runs in this process's thread while the keyboard focus belongs to
+     the host application, so a bare call returns hwndCaret == NULL; attaching
+     to the target thread's input queue for the duration of the query is the
+     documented way to read another thread's caret. Measured here without it:
+     the query yielded no caret, the mouse fallback was taken, and this
+     machine's pointer had never moved from (0,0) -- which is exactly the corner
+     placement the user reported. */
+  const DWORD targetTid = GetWindowThreadProcessId(hwnd, nullptr);
+  const DWORD selfTid = GetCurrentThreadId();
+  const bool attached = targetTid != 0 && targetTid != selfTid &&
+                        AttachThreadInput(selfTid, targetTid, TRUE) != FALSE;
+
   GUITHREADINFO gti = {sizeof(GUITHREADINFO)};
-  if (!GetGUIThreadInfo(tid, &gti) || gti.hwndCaret == nullptr)
-    return false;
+  const BOOL got = GetGUIThreadInfo(attached ? targetTid : selfTid, &gti);
 
-  const int w = gti.rcCaret.right - gti.rcCaret.left;
-  const int h = gti.rcCaret.bottom - gti.rcCaret.top;
-  if (w <= 0 || h <= 0)
-    return false;
+  bool ok = false;
+  do {
+    if (!got || gti.hwndCaret == nullptr)
+      break;
+    const int w = gti.rcCaret.right - gti.rcCaret.left;
+    const int h = gti.rcCaret.bottom - gti.rcCaret.top;
+    if (w <= 0 || h <= 0)
+      break;
 
-  /* rcCaret is in the client coordinates of hwndCaret, which is the control
-     that owns the caret -- not necessarily the window _GetActiveWnd() returned
-     (a Notepad tab is the frame, the caret belongs to its edit child). */
-  POINT pt = {gti.rcCaret.left, gti.rcCaret.bottom};
-  if (!ClientToScreen(gti.hwndCaret, &pt))
-    return false;
+    /* rcCaret is in the client coordinates of hwndCaret, which is the control
+       that owns the caret -- not necessarily the window _GetActiveWnd()
+       returned (a Notepad tab is the frame, the caret belongs to its edit
+       child). */
+    POINT pt = {gti.rcCaret.left, gti.rcCaret.bottom};
+    if (!ClientToScreen(gti.hwndCaret, &pt))
+      break;
 
-  /* Only trust a caret that sits inside the window being typed into. A stale
-     queue or a host that hides its caret can leave rcCaret pointing anywhere.
-   */
-  RECT win;
-  if (!GetWindowRect(hwnd, &win) || pt.x < win.left || pt.x > win.right ||
-      pt.y < win.top || pt.y > win.bottom)
-    return false;
+    /* Only trust a caret that sits inside the window being typed into. A stale
+       queue or a host that hides its caret can leave rcCaret pointing anywhere.
+     */
+    RECT win;
+    if (!GetWindowRect(hwnd, &win) || pt.x < win.left || pt.x > win.right ||
+        pt.y < win.top || pt.y > win.bottom)
+      break;
 
-  *rc = RECT{pt.x, pt.y - h, pt.x + w, pt.y};
-  return true;
+    *rc = RECT{pt.x, pt.y - h, pt.x + w, pt.y};
+    ok = true;
+  } while (false);
+
+  if (attached)
+    AttachThreadInput(selfTid, targetTid, FALSE);
+  return ok;
 }
 
 void CCandidateList::_ShowStatusTip() {
@@ -496,15 +517,28 @@ void CCandidateList::_ShowStatusTip() {
     _last_input_pos = rc;
     _has_input_pos = true;
   } else {
-    /* Nothing reported an insertion point. Fall back to the pointer, matching
-       the rectangle WeaselPanel::MoveTo builds for the same case when
-       ascii_tip_follow_cursor is on, so the two paths agree. The size is read
+    /* Nothing reported an insertion point. Try the pointer, matching the
+       rectangle WeaselPanel::MoveTo builds for the same case. The size is read
        here rather than taken from weasel::STATUS_ICON_SIZE, which lives in the
-       panel's private Layout.h; SM_CXICON is the value that constant holds. */
-    POINT p;
-    ::GetCursorPos(&p);
+       panel's private Layout.h; SM_CXICON is the value that constant holds.
+       A pointer sitting at (0,0) is not a position but the absence of one --
+       measured on this machine, which has received no mouse input at all -- so
+       it falls through to the host window's own rectangle, which at least puts
+       the tip on the text the user is looking at instead of the screen corner.
+     */
     const int iconSize = ::GetSystemMetrics(SM_CXICON);
-    rc = RECT{p.x - iconSize, p.y - iconSize, p.x, p.y};
+    POINT p;
+    RECT rc2;
+    HWND h = _GetActiveWnd();
+    if (::GetCursorPos(&p) && (p.x != 0 || p.y != 0)) {
+      rc = RECT{p.x - iconSize, p.y - iconSize, p.x, p.y};
+    } else if (h != nullptr && ::GetWindowRect(h, &rc2) &&
+               rc2.right > rc2.left) {
+      rc = RECT{rc2.left + iconSize, rc2.top + iconSize,
+                rc2.left + iconSize * 2, rc2.top + iconSize * 2};
+    } else {
+      rc = RECT{0, 0, iconSize, iconSize};
+    }
   }
 
   _EnsureUIWindow();
