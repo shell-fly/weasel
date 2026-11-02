@@ -225,8 +225,6 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     // Composition takes the window back; a lingering tip must not sit in the
     // area where the preedit is drawn.
     _status_tip = false;
-    // A tip still waiting for a position is no longer wanted either.
-    _tip_pending = false;
     Show(_pbShow);
     return;
   }
@@ -265,13 +263,6 @@ void CCandidateList::UpdateInputPosition(RECT const& rc) {
   _has_input_pos =
       !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
   _ui->UpdateInputPosition(rc);
-  // A tip that was waiting for exactly this: show it now that it can follow the
-  // insertion point. Do it after the position is stored, so the window is
-  // created already positioned instead of jumping from the screen corner.
-  if (_tip_pending && _has_input_pos) {
-    _tip_pending = false;
-    _ShowStatusTip();
-  }
 }
 
 void CCandidateList::Destroy() {
@@ -437,15 +428,15 @@ void CCandidateList::_EnsureUIWindow() {
   }
 }
 
-bool CCandidateList::_TryWin32CaretPosition() {
-  /* Why not just use the TSF route: CGetTextExtentEditSession measures the
-     selection range inside an edit session, and in a context where nothing has
-     been composed it has nothing to measure, so it reports no rectangle at all
-     and the tip then waits forever (measured: after switching to "wait for the
-     rectangle", the tip stopped appearing in a fresh tab).
-     GetGUIThreadInfo answers synchronously and, for an ordinary edit control,
-     holds the real caret: measured in a blank Notepad tab, rcCaret was
-     (16,16,17,36) and moved to (38,16,39,36) after two characters were typed.
+bool CCandidateList::_QueryWin32Caret(RECT* rc) {
+  /* Two sources exist for the insertion point and each fails in its own way.
+     The TSF one (CGetTextExtentEditSession) measures the selection range inside
+     an edit session; in a context where nothing has been composed it reports no
+     rectangle at all, which is why the earlier "wait for UpdateInputPosition to
+     deliver it" version made the tip stop appearing rather than fixing its
+     position. GetGUIThreadInfo answers synchronously and does hold the real
+     caret: measured in a blank Notepad tab, rcCaret was (16,16,17,36) and moved
+     to (38,16,39,36) after two characters were typed.
    */
   HWND hwnd = _GetActiveWnd();
   if (hwnd == nullptr)
@@ -469,16 +460,15 @@ bool CCandidateList::_TryWin32CaretPosition() {
     return false;
 
   /* Only trust a caret that sits inside the window being typed into. A stale
-     queue or a host that hides its caret can leave rcCaret pointing anywhere,
-     and a tip at a wrong place is what this whole path is meant to avoid. */
+     queue or a host that hides its caret can leave rcCaret pointing anywhere.
+   */
   RECT win;
   if (!GetWindowRect(hwnd, &win) || pt.x < win.left || pt.x > win.right ||
       pt.y < win.top || pt.y > win.bottom)
     return false;
 
-  RECT rc = {pt.x, pt.y - h, pt.x + w, pt.y};
-  UpdateInputPosition(rc);
-  return _has_input_pos;
+  *rc = RECT{pt.x, pt.y - h, pt.x + w, pt.y};
+  return true;
 }
 
 void CCandidateList::_ShowStatusTip() {
@@ -487,33 +477,40 @@ void CCandidateList::_ShowStatusTip() {
     // Fully transparent is the user's way of turning the tip off; do not even
     // create a window for it.
     _status_tip = false;
-    _tip_pending = false;
     Show(FALSE);
     return;
   }
-  if (!_has_input_pos && !_TryWin32CaretPosition()) {
-    /* Nothing reported a caret yet, which is the normal state of a freshly
-       focused window: OnEndEdit only publishes it when the selection changes.
-       Creating the window now would place it at (0,0) -- the corner of the
-       screen, which is where this was observed -- so ask the TSF way and let
-       UpdateInputPosition() show the tip once the rectangle arrives. */
-    if (_pContextDocument == nullptr)
-      _GetActiveWnd();  // also captures the context we need below
-    if (_pContextDocument != nullptr &&
-        _tsf->_UpdateCompositionWindow(_pContextDocument)) {
-      _tip_pending = true;
-      return;
-    }
-    /* No context to measure it in either. Falling through shows the tip at its
-       default place, which is what this code did before; silently dropping it
-       would hide a real feature. */
+
+  /* Position by whatever is known, in decreasing order of accuracy, but always
+     show something. Both earlier attempts at the (0,0) problem -- waiting for
+     the TSF rectangle, and querying the caret and giving up if it refused to
+     answer -- instead made the tip disappear altogether (self test T6 went from
+     PASS to FAIL, and a panel check without any owner filter confirmed no
+     window was being created in the host process). A tip in a slightly wrong
+     place is worth far more than an absent one, and the user cannot tell the
+     difference between "suppressed" and "broken". */
+  RECT rc;
+  if (_has_input_pos) {
+    rc = _last_input_pos;
+  } else if (_QueryWin32Caret(&rc)) {
+    _last_input_pos = rc;
+    _has_input_pos = true;
+  } else {
+    /* Nothing reported an insertion point. Fall back to the pointer, matching
+       the rectangle WeaselPanel::MoveTo builds for the same case when
+       ascii_tip_follow_cursor is on, so the two paths agree. The size is read
+       here rather than taken from weasel::STATUS_ICON_SIZE, which lives in the
+       panel's private Layout.h; SM_CXICON is the value that constant holds. */
+    POINT p;
+    ::GetCursorPos(&p);
+    const int iconSize = ::GetSystemMetrics(SM_CXICON);
+    rc = RECT{p.x - iconSize, p.y - iconSize, p.x, p.y};
   }
-  _tip_pending = false;
+
   _EnsureUIWindow();
   if (!_ui->IsWindow())
     return;
-  if (_has_input_pos)
-    _ui->UpdateInputPosition(_last_input_pos);
+  _ui->UpdateInputPosition(rc);
   // A zero timeout already means "do not auto hide" in the semantics of
   // show_notifications_time, which is what a persistent tip wants as well.
   const int ms = style.status_notify_time;

@@ -80,7 +80,11 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   // changes while nothing is being composed.
   void _EnsureUIWindow();
   void _ShowStatusTip();
-  bool _TryWin32CaretPosition();
+  // Pure query: fill *rc with the caret of the window being typed into,
+  // converted to screen coordinates. Not const, because resolving the active
+  // window goes through _GetActiveWnd(), which also refreshes
+  // _pContextDocument as a side effect.
+  bool _QueryWin32Caret(RECT* rc);
 
   std::unique_ptr<weasel::UI> _ui;
   DWORD _cRef;
@@ -102,11 +106,6 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   RECT _last_input_pos = {};
   bool _has_input_pos = false;
   bool _status_tip = false;
-  // A tip was asked for while no insertion point was known yet. The rectangle
-  // is only published when the selection changes, so a fresh context has none;
-  // showing then would park the window at (0,0). We ask for it and show when
-  // UpdateInputPosition() delivers it.
-  bool _tip_pending = false;
 
   com_ptr<ITfContext> _pContextDocument;
 };
