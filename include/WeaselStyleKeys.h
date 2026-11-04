@@ -100,6 +100,11 @@ inline const std::vector<StyleKeyInfo>& GetStyleKeys() {
       {"semi_hilite", {"半高亮", "半高亮", "Semi highlight"}},
       {"hilite", {"高亮", "高亮", "Highlight"}},
   };
+  static const StyleChoice kStatusTipModeChoices[] = {
+      {"off", {"关闭", "關閉", "Off"}},
+      {"caret", {"插入符旁", "插入符旁", "Next to the caret"}},
+      {"mouse", {"跟随鼠标", "跟隨滑鼠", "Follow the pointer"}},
+  };
 
   static const std::vector<StyleKeyInfo> kKeys = {
       {"style/color_scheme",
@@ -147,9 +152,35 @@ inline const std::vector<StyleKeyInfo>& GetStyleKeys() {
        StyleValueType::Boolean,
        nullptr,
        0},
-      {"style/ascii_tip_follow_cursor",
-       {"英文提示跟随光标", "英文提示跟隨游標", "ASCII tip follows cursor"},
+      // The old boolean is deliberately not offered here: the choice has three
+      // answers now, and showing both switches is how they end up disagreeing.
+      // The key keeps being read and written for hand-edited configs.
+      {"style/status_tip_mode",
+       {"状态提示窗位置", "狀態提示窗位置", "Status tip anchor"},
+       StyleValueType::Enum,
+       kStatusTipModeChoices,
+       std::size(kStatusTipModeChoices)},
+      {"style/status_mouse_apps",
+       {"跟随鼠标程序名单(前缀匹配,*=全部)",
+        "跟隨滑鼠程式名單(前綴匹配,*=全部)",
+        "Pointer-follow app list (prefix match, * = all)"},
+       StyleValueType::Str,
+       nullptr,
+       0},
+      {"style/status_alpha",
+       {"提示图标不透明度(0-255)", "提示圖示不透明度(0-255)",
+        "Status tip opacity (0-255)"},
+       StyleValueType::Int,
+       nullptr,
+       0},
+      {"style/status_persistent",
+       {"提示窗常驻", "提示窗常駐", "Keep the status tip"},
        StyleValueType::Boolean,
+       nullptr,
+       0},
+      {"style/status_notify_time",
+       {"提示窗停留(毫秒)", "提示窗停留(毫秒)", "Status tip delay (ms)"},
+       StyleValueType::Int,
        nullptr,
        0},
       {"style/paging_on_scroll",
