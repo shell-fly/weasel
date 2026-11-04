@@ -1208,6 +1208,18 @@ void LoadWeaselUIStyle(RimeConfig* config,
   // leaves the value alone, so the base style's value survives.
   _RimeGetIntStr(config, "show_notifications_time", style.status_notify_time,
                  "style/status_notify_time", 0, _nonneg);
+  // Three answers instead of the old boolean, so that "off" can mean "no window
+  // at all". Absent key keeps whatever the base style carries, which is
+  // TIP_CARET -- the behaviour a build without these keys already has.
+  static constexpr Array<UIStyle::StatusTipMode, 3> _tipModeArr = {
+      {{"off", UIStyle::TIP_OFF},
+       {"caret", UIStyle::TIP_CARET},
+       {"mouse", UIStyle::TIP_MOUSE}}};
+  _RimeParseStringOptWithFallback(config, "style/status_tip_mode",
+                                  style.status_tip_mode, _tipModeArr,
+                                  style.status_tip_mode);
+  _RimeGetIntStr(config, "style/status_mouse_apps", style.status_mouse_apps, 0,
+                 0, rmspace);
   _RimeGetBool(config, "style/horizontal", initialize, style.layout_type,
                UIStyle::LAYOUT_HORIZONTAL, UIStyle::LAYOUT_VERTICAL);
   _RimeGetBool(config, "style/paging_on_scroll", initialize,
