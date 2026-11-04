@@ -34,6 +34,16 @@ class WeaselPanel {
 
   static const int AUTOREV_TIMER = 20241209;
   static const int AUTOHIDE_TIMER = 20241107;
+  // Pointer-anchored status tip. 80 ms is the cadence the external AHK
+  // indicator used before the tip was drawn here, and 10 px is its
+  // FALLBACK_MIN_MOVE: without a threshold the window is repositioned on every
+  // sample even when the hand has not moved, which is pure compositor work.
+  static const int MOUSE_FOLLOW_TIMER = 20251104;
+  static constexpr int kTipPollMs = 80;
+  static constexpr int kTipMinMove = 10;
+  static constexpr int kTipMouseOffsetX = 24;
+  static constexpr int kTipMouseOffsetY = 18;
+  static constexpr int kTipCornerGap = 8;
 
   HWND hwnd() const;
 
@@ -44,6 +54,19 @@ class WeaselPanel {
   bool _DrawCandidates();
   void _ResizeWindow();
   void _Reposition(bool adj = false);
+  // Geometry for a pointer-anchored tip: beside the pointer while it sits
+  // inside the window being typed into, otherwise that window's bottom centre.
+  bool _TipTargetRect(RECT* rc);
+  // TIP_MOUSE, or this program being named in status_mouse_apps.
+  bool _TipFollowWanted() const;
+  // Comma separated, case-insensitive, prefix matched, "*" = every program.
+  // Matched against *this* process because the tip window is created inside
+  // the application being typed into -- the old external indicator had to poll
+  // the foreground window and its children, which this does not.
+  static bool _MouseAppsHit(const std::wstring& list);
+  // Arm or disarm the pointer-tracking timer, and reposition on each tick.
+  void _UpdateTipFollow();
+  bool _UpdateFromTipTracking();
   void _TextOut(CRect& rc,
                 const wstring& text,
                 size_t cch,
@@ -126,6 +149,10 @@ class WeaselPanel {
   RECT m_drag_window{0, 0, 0, 0};
   UINT_PTR m_clickTimer = 0;
   UINT_PTR m_autoHideTimer = 0;
+  // Tracking is armed only while the window is a tip, never while it is the
+  // candidate list -- see _UpdateTipFollow().
+  UINT_PTR m_followTimer = 0;
+  POINT m_followLast{-1, -1};
   int m_lastWindowWidth = -1;
   int m_lastWindowHeight = -1;
 

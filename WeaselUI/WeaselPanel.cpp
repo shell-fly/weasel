@@ -3,6 +3,7 @@
 #include "HorizontalLayout.h"
 #include "VHorizontalLayout.h"
 #include "VerticalLayout.h"
+#include <algorithm>
 #include <filesystem>
 #include <memory>
 #include <resource.h>
@@ -183,6 +184,94 @@ void WeaselPanel::ReleaseAllResources() {
   }
 }
 
+bool WeaselPanel::_MouseAppsHit(const std::wstring& list) {
+  if (list.empty())
+    return false;
+  wchar_t exe[MAX_PATH] = {};
+  if (!::GetModuleFileNameW(nullptr, exe, MAX_PATH))
+    return false;
+  std::wstring name(exe);
+  const size_t slash = name.find_last_of(L"\\/");
+  if (slash != std::wstring::npos)
+    name = name.substr(slash + 1);
+  if (name.size() > 4 && name.compare(name.size() - 4, 4, L".exe") == 0)
+    name = name.substr(0, name.size() - 4);
+  std::transform(name.begin(), name.end(), name.begin(), ::towlower);
+  size_t pos = 0;
+  while (pos <= list.size()) {
+    size_t comma = list.find(L',', pos);
+    if (comma == std::wstring::npos)
+      comma = list.size();
+    std::wstring item = list.substr(pos, comma - pos);
+    while (!item.empty() && iswspace(item.front()))
+      item.erase(item.begin());
+    while (!item.empty() && iswspace(item.back()))
+      item.pop_back();
+    std::transform(item.begin(), item.end(), item.begin(), ::towlower);
+    if (item == L"*")
+      return true;
+    // Prefix match: "xshell" has to cover Xshell.exe and Xshell6.exe, which is
+    // how the previous setup named these terminals.
+    if (!item.empty() && name.compare(0, item.size(), item) == 0)
+      return true;
+    if (comma == list.size())
+      break;
+    pos = comma + 1;
+  }
+  return false;
+}
+
+bool WeaselPanel::_TipFollowWanted() const {
+  if (m_style.status_tip_mode == UIStyle::TIP_OFF)
+    return false;
+  if (m_style.status_tip_mode == UIStyle::TIP_MOUSE)
+    return true;
+  return _MouseAppsHit(m_style.status_mouse_apps);
+}
+
+bool WeaselPanel::_TipTargetRect(RECT* rc) {
+  POINT p;
+  if (!::GetCursorPos(&p))
+    return false;
+  const int size = STATUS_ICON_SIZE;
+  RECT win{};
+  const bool have_win = m_parent != nullptr &&
+                        ::GetWindowRect(m_parent, &win) &&
+                        win.right > win.left && win.bottom > win.top;
+  if (have_win && p.x >= win.left && p.x <= win.right && p.y >= win.top &&
+      p.y <= win.bottom) {
+    const int dx = DPI_SCALE(kTipMouseOffsetX);
+    const int dy = DPI_SCALE(kTipMouseOffsetY);
+    *rc = RECT{p.x + dx, p.y + dy, p.x + dx + size, p.y + dy + size};
+    return true;
+  }
+  if (have_win) {
+    // The pointer wandered into another window. Following it across the screen
+    // would put the tip where nobody is typing, so park it at the bottom centre
+    // of the window being typed into -- which is where the user's eye is.
+    const int gap = DPI_SCALE(kTipCornerGap);
+    const int cx = (win.left + win.right) / 2;
+    const int by = win.bottom - gap;
+    *rc = RECT{cx - size / 2, by - size, cx + size / 2, by};
+    return true;
+  }
+  // No usable host window handle (UWP views, a host that closed the window):
+  // a tip beside the pointer still beats an absent one.
+  *rc = RECT{p.x, p.y, p.x + size, p.y + size};
+  return true;
+}
+
+void WeaselPanel::_UpdateTipFollow() {
+  // R-A deliberately does not arm the timer: the tip is placed when it is
+  // raised, and the follow round makes it track the pointer after that.
+  // Disarming here keeps a stale timer from surviving a rebuild of the window.
+  if (m_followTimer && m_hWnd) {
+    ::KillTimer(m_hWnd, MOUSE_FOLLOW_TIMER);
+    m_followTimer = 0;
+  }
+  m_followLast = POINT{-1, -1};
+}
+
 void WeaselPanel::MoveTo(RECT rc) {
   if (!m_hWnd || !m_layout)
     return;
@@ -198,23 +287,39 @@ void WeaselPanel::MoveTo(RECT rc) {
     RedrawWindow();
     return;
   }
-  if (m_style.ascii_tip_follow_cursor && m_ctx.empty() &&
-      (!m_status.composing) && m_layout->ShouldDisplayStatusIcon()) {
-    // Follow the *insertion point*, not the mouse. The app reports the caret
-    // rectangle through TSF; only hosts that never report one (an empty rc)
-    // fall back to GetCursorPos, which otherwise parks the icon next to the
-    // pointer instead of the text being typed.
-    const bool reported_a_position =
-        !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
-    if (reported_a_position) {
-      m_inputPos = rc;
-      m_inputPos.bottom += 6;
+  const bool tip_off =
+      m_style.status_tip_mode == UIStyle::TIP_OFF || m_style.status_alpha == 0;
+  if (!tip_off && m_ctx.empty() && (!m_status.composing) &&
+      m_layout->ShouldDisplayStatusIcon()) {
+    // The old gate here was the ascii_tip_follow_cursor boolean, whose shipped
+    // default is false; status_tip_mode now owns that decision, with TIP_CARET
+    // reproducing the behaviour of the key being true.
+    RECT target{};
+    if (_TipFollowWanted() && _TipTargetRect(&target)) {
+      // Anchor to the pointer whatever the host reported. Hosts that hand out a
+      // fake caret (Xshell and MobaXterm report a zero-height rect at the
+      // window origin) are the reason this mode exists, and in this mode a
+      // pointer at (0,0) is a real position -- the "no position" special case
+      // belongs to the caret chain below.
+      m_inputPos = target;
     } else {
-      POINT p;
-      ::GetCursorPos(&p);
-      m_inputPos =
-          RECT{p.x - STATUS_ICON_SIZE, p.y - STATUS_ICON_SIZE, p.x, p.y};
+      // Follow the *insertion point*, not the mouse. The app reports the caret
+      // rectangle through TSF; only hosts that never report one (an empty rc)
+      // fall back to GetCursorPos, which otherwise parks the icon next to the
+      // pointer instead of the text being typed.
+      const bool reported_a_position =
+          !(rc.left == 0 && rc.top == 0 && rc.right == 0 && rc.bottom == 0);
+      if (reported_a_position) {
+        m_inputPos = rc;
+      } else {
+        POINT p;
+        ::GetCursorPos(&p);
+        m_inputPos =
+            RECT{p.x - STATUS_ICON_SIZE, p.y - STATUS_ICON_SIZE, p.x, p.y};
+      }
     }
+    m_inputPos.bottom += 6;
+    _UpdateTipFollow();
     _Reposition(true);
     RedrawWindow();
   } else if (!(rc.left == m_inputPos.left && rc.bottom != m_inputPos.bottom &&
