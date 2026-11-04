@@ -217,6 +217,11 @@ struct UIStyle {
 
   enum LayoutAlignType { ALIGN_BOTTOM = 0, ALIGN_CENTER, ALIGN_TOP };
 
+  // Where the status tip is anchored. Kept as an enum rather than the old
+  // boolean because there are three answers, not two, and "off" has to mean
+  // "no window at all" instead of "a window that draws nothing".
+  enum StatusTipMode { TIP_OFF = 0, TIP_CARET = 1, TIP_MOUSE = 2 };
+
   // font face and font point settings
   std::wstring font_face;
   std::wstring label_font_face;
@@ -239,6 +244,16 @@ struct UIStyle {
   // because the panel lives in the client process (TSF side) while the value is
   // read from weasel.yaml in the server, and TSF must not parse yaml itself.
   int status_notify_time;
+  // TIP_CARET is the default so a style without these keys behaves exactly
+  // like the build already installed. Deriving "off" from the old
+  // ascii_tip_follow_cursor boolean would have switched the tip off for
+  // everybody, because the shipped weasel.yaml sets that key to false.
+  StatusTipMode status_tip_mode;
+  // Programs that anchor to the pointer whatever the mode says: comma
+  // separated, case-insensitive, prefix matched, "*" meaning every program.
+  // Carried in the style for the same reason as status_notify_time: the panel
+  // lives in the client process while only the server parses yaml.
+  std::wstring status_mouse_apps;
   bool paging_on_scroll;
   bool enhanced_position;
   bool click_to_capture;
@@ -320,6 +335,8 @@ struct UIStyle {
         status_alpha(255),
         status_persistent(false),
         status_notify_time(1200),
+        status_tip_mode(TIP_CARET),
+        status_mouse_apps(),
         paging_on_scroll(false),
         enhanced_position(false),
         click_to_capture(false),
@@ -400,6 +417,8 @@ struct UIStyle {
         status_alpha != st.status_alpha ||
         status_persistent != st.status_persistent ||
         status_notify_time != st.status_notify_time ||
+        status_tip_mode != st.status_tip_mode ||
+        status_mouse_apps != st.status_mouse_apps ||
         current_zhung_icon != st.current_zhung_icon ||
         current_ascii_icon != st.current_ascii_icon ||
         current_half_icon != st.current_half_icon ||
@@ -468,6 +487,8 @@ void serialize(Archive& ar, weasel::UIStyle& s, const unsigned int version) {
   ar & s.status_alpha;
   ar & s.status_persistent;
   ar & s.status_notify_time;
+  ar & s.status_tip_mode;
+  ar & s.status_mouse_apps;
   ar & s.current_zhung_icon;
   ar & s.current_ascii_icon;
   ar & s.current_half_icon;
