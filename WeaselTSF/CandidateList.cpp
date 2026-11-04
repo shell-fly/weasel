@@ -494,9 +494,12 @@ bool CCandidateList::_QueryWin32Caret(RECT* rc) {
 
 void CCandidateList::_ShowStatusTip() {
   const UIStyle& style = _ui->style();
-  if (style.status_alpha == 0) {
-    // Fully transparent is the user's way of turning the tip off; do not even
-    // create a window for it.
+  if (style.status_tip_mode == UIStyle::TIP_OFF || style.status_alpha == 0) {
+    /* Off is off: do not even create a window. The earlier alpha==0-only switch
+       drew nothing but still left a 44x44 empty shell on the desktop, which is
+       why "closed" looked like "broken" when the panel was enumerated. A
+       mismatched UIStyle payload (old server, new dll) can still deliver a
+       garbage mode, hence the numeric zero staying a switch of its own. */
     _status_tip = false;
     Show(FALSE);
     return;
@@ -509,7 +512,11 @@ void CCandidateList::_ShowStatusTip() {
      PASS to FAIL, and a panel check without any owner filter confirmed no
      window was being created in the host process). A tip in a slightly wrong
      place is worth far more than an absent one, and the user cannot tell the
-     difference between "suppressed" and "broken". */
+     difference between "suppressed" and "broken".
+   In pointer mode this rectangle is bookkeeping for _last_input_pos rather
+     than the answer: the panel recomputes the geometry itself
+     (WeaselPanel::_TipTargetRect), and keeping one implementation of it is what
+     stops the two sides drifting apart. */
   RECT rc;
   if (_has_input_pos) {
     rc = _last_input_pos;
