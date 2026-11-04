@@ -358,6 +358,20 @@ bool GetStyleFieldText(const weasel::UIStyle& style,
     *out = style.ascii_tip_follow_cursor ? "true" : "false";
   else if (key == "style/paging_on_scroll")
     *out = style.paging_on_scroll ? "true" : "false";
+  else if (key == "style/status_tip_mode")
+    *out =
+        style.status_tip_mode == weasel::UIStyle::TIP_OFF
+            ? "off"
+            : (style.status_tip_mode == weasel::UIStyle::TIP_MOUSE ? "mouse"
+                                                                   : "caret");
+  else if (key == "style/status_mouse_apps")
+    *out = wtou8(style.status_mouse_apps);
+  else if (key == "style/status_alpha")
+    *out = std::to_string(style.status_alpha);
+  else if (key == "style/status_persistent")
+    *out = style.status_persistent ? "true" : "false";
+  else if (key == "style/status_notify_time")
+    *out = std::to_string(style.status_notify_time);
   else if (key == "style/click_to_capture")
     *out = style.click_to_capture ? "true" : "false";
   else if (key == "style/enhanced_position")
@@ -504,6 +518,21 @@ bool SetStyleFieldText(weasel::UIStyle& style,
     style.ascii_tip_follow_cursor = truthy;
   else if (key == "style/paging_on_scroll")
     style.paging_on_scroll = truthy;
+  else if (key == "style/status_persistent")
+    style.status_persistent = truthy;
+  else if (key == "style/status_alpha")
+    return to_int(&style.status_alpha);
+  else if (key == "style/status_notify_time")
+    return to_int(&style.status_notify_time);
+  else if (key == "style/status_tip_mode") {
+    if (value == "mouse")
+      style.status_tip_mode = weasel::UIStyle::TIP_MOUSE;
+    else if (value == "off")
+      style.status_tip_mode = weasel::UIStyle::TIP_OFF;
+    else
+      style.status_tip_mode = weasel::UIStyle::TIP_CARET;
+  } else if (key == "style/status_mouse_apps")
+    style.status_mouse_apps = u8tow(value);
   else if (key == "style/click_to_capture")
     style.click_to_capture = truthy;
   else if (key == "style/enhanced_position")
@@ -696,12 +725,15 @@ bool UIStyleSettings::ApplyStylePatches() {
         key == "style/mark_text" || key == "style/preedit_type" ||
         key == "style/antialias_mode" || key == "style/hover_type" ||
         key == "style/layout/type" || key == "style/layout/align_type" ||
-        key == "style/color_scheme_dark") {
+        key == "style/color_scheme_dark" || key == "style/status_tip_mode" ||
+        key == "style/status_mouse_apps") {
       if (!api_->customize_string(settings_, key.c_str(), value.c_str()))
         return false;
     } else if (key == "style/font_point" || key == "style/label_font_point" ||
                key == "style/comment_font_point" ||
                key == "style/candidate_abbreviate_length" ||
+               key == "style/status_alpha" ||
+               key == "style/status_notify_time" ||
                key.find("style/layout/") == 0) {
       char* end = nullptr;
       const long parsed = strtol(value.c_str(), &end, 10);
