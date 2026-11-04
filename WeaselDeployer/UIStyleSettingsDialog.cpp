@@ -5,6 +5,7 @@
 #include "FontSettingDialog.h"
 #include <WeaselUtility.h>
 #include <WeaselStyleColor.h>
+#include <cstdlib>
 
 static bool IsValidColorValue(const std::string& value) {
   unsigned int parsed = 0;
@@ -506,8 +507,40 @@ void UIStyleSettingsDialog::RefreshStyleList() {
   style_list_.Invalidate(FALSE);
 }
 
+// Reject an out-of-range integer before it reaches the config file. The runtime
+// clamps these values anyway, so an accepted 99999 would silently become 255
+// and the dialog would report success for a number nobody typed.
+static bool ValidateStyleInt(const std::string& key,
+                             const std::string& value,
+                             CString* problem) {
+  if (key != std::string("style/status_alpha") &&
+      key != std::string("style/status_notify_time"))
+    return true;
+  char* end = nullptr;
+  const long parsed = strtol(value.c_str(), &end, 10);
+  if (value.empty() || end != value.c_str() + value.size()) {
+    *problem = L"数值须是整数。";
+    return false;
+  }
+  const bool alpha = key == std::string("style/status_alpha");
+  if (alpha && (parsed < 0 || parsed > 255)) {
+    *problem = L"不透明度须在 0 到 255 之间。";
+    return false;
+  }
+  if (!alpha && parsed < 0) {
+    *problem = L"毫秒数不能为负。";
+    return false;
+  }
+  return true;
+}
+
 bool UIStyleSettingsDialog::ApplyStyleValue(const weasel::StyleKeyInfo& info,
                                             const std::string& value) {
+  CString problem;
+  if (!ValidateStyleInt(info.key, value, &problem)) {
+    MessageBox(problem, L"样式设置", MB_ICONWARNING | MB_OK);
+    return false;
+  }
   const auto baseline = original_style_values_.find(info.key);
   const bool restored =
       baseline != original_style_values_.end() && baseline->second == value;
