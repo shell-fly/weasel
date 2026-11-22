@@ -126,6 +126,10 @@ void WeaselPanel::_ClearTimers() {
     ::KillTimer(m_hWnd, AUTOHIDE_TIMER);
     m_autoHideTimer = 0;
   }
+  if (m_followTimer) {
+    ::KillTimer(m_hWnd, MOUSE_FOLLOW_TIMER);
+    m_followTimer = 0;
+  }
 }
 
 void WeaselPanel::ShowWithTimeout(size_t millisec) {
@@ -157,6 +161,12 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
       }
     }
   }
+  /* Visibility just changed, and the follow predicate includes
+     IsWindowVisible -- _ShowStatusTip runs MoveTo *before* Show(), so arming
+     can never succeed there (measured 2026-11-21: T8's pointer jump was
+     ignored because the timer was never set). Re-evaluate here, which covers
+     every show/hide exit through this single funnel. */
+  _UpdateTipFollow();
 }
 
 void WeaselPanel::DestroyWindow() {
@@ -262,14 +272,55 @@ bool WeaselPanel::_TipTargetRect(RECT* rc) {
 }
 
 void WeaselPanel::_UpdateTipFollow() {
-  // R-A deliberately does not arm the timer: the tip is placed when it is
-  // raised, and the follow round makes it track the pointer after that.
-  // Disarming here keeps a stale timer from surviving a rebuild of the window.
-  if (m_followTimer && m_hWnd) {
-    ::KillTimer(m_hWnd, MOUSE_FOLLOW_TIMER);
-    m_followTimer = 0;
+  if (!m_hWnd)
+    return;
+  /* Tracking is armed only while the window is a tip: empty context, not
+     composing, an icon to draw, and actually on screen. Composition takes the
+     window back -- at that moment it is the candidate list and its position
+     belongs to the text being typed, so a pointer-driven SetWindowPos would
+     yank the candidate window away from the preedit. */
+  const bool want_tracking =
+      _TipFollowWanted() && m_ctx.empty() && !m_status.composing && m_layout &&
+      m_layout->ShouldDisplayStatusIcon() && ::IsWindowVisible(m_hWnd);
+  if (!want_tracking) {
+    if (m_followTimer) {
+      ::KillTimer(m_hWnd, MOUSE_FOLLOW_TIMER);
+      m_followTimer = 0;
+    }
+    m_followLast = POINT{-1, -1};
+    return;
   }
-  m_followLast = POINT{-1, -1};
+  if (!m_followTimer)
+    m_followTimer = ::SetTimer(m_hWnd, MOUSE_FOLLOW_TIMER, kTipPollMs, nullptr);
+}
+
+bool WeaselPanel::_UpdateFromTipTracking() {
+  RECT target{};
+  if (!m_ctx.empty() || m_status.composing ||
+      !(m_layout && m_layout->ShouldDisplayStatusIcon()) ||
+      !::IsWindowVisible(m_hWnd)) {
+    _UpdateTipFollow();  // disarm; the window is a candidate list again
+    return false;
+  }
+  if (!_TipTargetRect(&target))
+    return false;
+  POINT p;
+  if (!::GetCursorPos(&p))
+    return false;
+  const int dx = abs(p.x - m_followLast.x);
+  const int dy = abs(p.y - m_followLast.y);
+  // Debounce: below the threshold the tip stays put. Without it every sample
+  // costs a SetWindowPos plus a swap-chain presentation for a pointer that has
+  // not really moved. The rect comparison guards against a DPI change making
+  // the same pointer position mean a different target.
+  if (dx < DPI_SCALE(kTipMinMove) && dy < DPI_SCALE(kTipMinMove) &&
+      target.left == m_inputPos.left && target.top == m_inputPos.top)
+    return false;
+  m_followLast = p;
+  m_inputPos = target;
+  m_inputPos.bottom += 6;
+  _Reposition(true);
+  return true;
 }
 
 void WeaselPanel::MoveTo(RECT rc) {
@@ -1355,8 +1406,22 @@ LRESULT WeaselPanel::MsgHandler(HWND hwnd,
       } else if (wParam == AUTOHIDE_TIMER) {
         ::KillTimer(m_hWnd, AUTOHIDE_TIMER);
         m_autoHideTimer = 0;
+        // A hidden tip must not keep polling the pointer either; the kill
+        // mirrors the disarm path so no exit can leave the timer running.
+        if (m_followTimer) {
+          ::KillTimer(m_hWnd, MOUSE_FOLLOW_TIMER);
+          m_followTimer = 0;
+        }
         // hide the panel on auto-hide
         ShowWindow(SW_HIDE);
+        return 0;
+      } else if (wParam == MOUSE_FOLLOW_TIMER) {
+        if (!_UpdateFromTipTracking())
+          return 0;
+        // A pointer that wanders out of the host window moves the tip to the
+        // window's bottom centre; that is a real change of anchor and must
+        // repaint through the same path as the first placement.
+        RedrawWindow();
         return 0;
       }
   }
