@@ -375,7 +375,17 @@ void CCandidateList::EndUI() {
       emgr->EndUIElement(uiid);
   }
   _uiStarted = false;
-  _DisposeUIWindow();
+  /* A persistent status tip must survive the end of a composition cycle.
+     A bare Shift flip runs through "(empty) composition start -> mode change
+     -> composition end": _ShowStatusTip raises the tip on one thread while
+     this EndUI tears down the window on another, and whenever the destroy
+     won the race the tip only flashed and vanished (measured 2026-11-21:
+     flip #2's panel was destroyed ~0.7 s after being shown, flips #1 and #3
+     survived). The window is the tip now, not a candidate list, so skip the
+     teardown while a persistent tip is up; the normal path (no tip showing)
+     still disposes exactly as before. */
+  if (!(_status_tip && _ui->style().status_persistent))
+    _DisposeUIWindow();
 }
 
 com_ptr<ITfContext> CCandidateList::GetContextDocument() {
@@ -390,6 +400,15 @@ void CCandidateList::_DisposeUIWindow() {
   _ui->Destroy();
   // The window is gone; a later repaint must not believe a tip is still up.
   _status_tip = false;
+  // The warm-up flag means "this window has been laid out at least once".
+  // Leaving it true over a DestroyWindow would let the next _EnsureUIWindow
+  // skip the Refresh that builds layout + size + position for the *recreated*
+  // window, which is how the status tip surfaced as a raw 10x10 shell at
+  // (0,0) instead of anchored beside the pointer (measured 2026-11-14:
+  // composing ends -> EndUI -> window destroyed -> flip -> recreated shell,
+  // never positioned). _DisposeUIWindowAll already resets it; do the same
+  // here so the invariant holds for every destroy path.
+  _ui_warmed_up = false;
 }
 
 void CCandidateList::_DisposeUIWindowAll() {
