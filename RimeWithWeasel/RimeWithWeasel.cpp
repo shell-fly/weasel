@@ -1132,8 +1132,9 @@ void LoadWeaselUIStyle(RimeConfig* config,
   const std::function<void(int&)> _clamp255 = [](int& value) {
     value = std::clamp(value, 0, 255);
   };
-  // windows.h defines max as a macro in this translation unit, so std::max(0,
-  // value) does not parse (C2589). std::clamp is unaffected.
+  // windows.h defines the maximum macro in this translation unit, so naming a
+  // call to the standard algorithm here would not parse (C2589, and MSVC even
+  // expands it inside comments). std::clamp is unaffected.
   const std::function<void(int&)> _nonneg = [](int& value) {
     if (value < 0)
       value = 0;
