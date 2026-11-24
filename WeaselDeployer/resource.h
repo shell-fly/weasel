@@ -56,7 +56,14 @@
 #define IDC_STYLE_LIST                  1015
 #define IDC_STYLE_VALUE_COMBO           1016
 #define IDC_STYLE_VALUE_EDIT            1017
-#define IDC_SET_STYLE                   1018
+#define IDC_SET_STYLE                 1018
+#define IDC_TIP_MODE                  1019
+#define IDC_TIP_MOUSE_APPS            1020
+#define IDC_TIP_ALPHA                 1021
+#define IDC_TIP_ALPHA_EDIT            1022
+#define IDC_TIP_PERSISTENT            1023
+#define IDC_TIP_NOTIFY_EDIT           1024
+#define IDC_TIP_PREVIEW               1025
 
 #define IDD_DIALOG_FONT          1999
 #define IDC_CBB_FONTPICKER       2000
@@ -80,7 +87,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        135
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1019
+#define _APS_NEXT_CONTROL_VALUE         1026
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
