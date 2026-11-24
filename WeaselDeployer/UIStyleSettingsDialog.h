@@ -30,6 +30,13 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   COMMAND_HANDLER(IDC_STYLE_LIST, LBN_SELCHANGE, OnStyleListSelChange)
   COMMAND_HANDLER(IDC_STYLE_VALUE_COMBO, CBN_SELCHANGE, OnStyleValueSelChange)
   COMMAND_HANDLER(IDC_SET_STYLE, BN_CLICKED, OnSetStyle)
+  MESSAGE_HANDLER(WM_HSCROLL, OnHScroll)
+  COMMAND_HANDLER(IDC_TIP_MODE, CBN_SELCHANGE, OnTipModeSelChange)
+  COMMAND_HANDLER(IDC_TIP_MOUSE_APPS, EN_KILLFOCUS, OnTipAppsChanged)
+  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_CHANGE, OnTipAlphaEditChange)
+  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_KILLFOCUS, OnTipAlphaEditChange)
+  COMMAND_HANDLER(IDC_TIP_PERSISTENT, BN_CLICKED, OnTipPersistentClick)
+  COMMAND_HANDLER(IDC_TIP_NOTIFY_EDIT, EN_KILLFOCUS, OnTipNotifyEditChange)
   END_MSG_MAP()
 
   LRESULT OnInitDialog(UINT, WPARAM, LPARAM, BOOL&);
@@ -45,6 +52,12 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   LRESULT OnStyleListSelChange(WORD, WORD, HWND, BOOL&);
   LRESULT OnStyleValueSelChange(WORD, WORD, HWND, BOOL&);
   LRESULT OnSetStyle(WORD, WORD, HWND, BOOL&);
+  LRESULT OnHScroll(UINT, WPARAM, LPARAM, BOOL&);
+  LRESULT OnTipModeSelChange(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipAppsChanged(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipAlphaEditChange(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipPersistentClick(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipNotifyEditChange(WORD, WORD, HWND, BOOL&);
 
   void Populate();
   void UpdatePreview();
@@ -56,6 +69,14 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   bool ApplyStyleValue(const weasel::StyleKeyInfo& info,
                        const std::string& value);
   const weasel::StyleKeyInfo* SelectedStyleKey() const;
+  // R-D: the five status_* keys live in the dedicated group box instead of the
+  // generic list; visible_keys_ is the single row-to-key map the owner-draw
+  // and the selection path both consult, so filtering cannot desynchronise.
+  static bool StatusKeyHiddenInList(const char* key);
+  const weasel::StyleKeyInfo* VisibleStyleKey(int index) const;
+  const weasel::StyleKeyInfo* StatusKey(const char* key) const;
+  void PopulateTipGroup();
+  void RefreshTipPreview();
 
   UIStyleSettings* settings_;
   bool loaded_;
@@ -67,6 +88,7 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   // Baseline values for exposed style keys, captured when the dialog opens;
   // a key is "modified" (marked with "+") while its current value differs.
   std::map<std::string, std::string> original_style_values_;
+  std::vector<const weasel::StyleKeyInfo*> visible_keys_;
 
   CComboBox color_schemes_;
   CListBox color_list_;
@@ -76,6 +98,15 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   CComboBox style_value_combo_;
   CEdit style_value_edit_;
   CButton set_style_;
+  CComboBox tip_mode_;
+  CEdit tip_apps_;
+  CTrackBarCtrl tip_alpha_;
+  CEdit tip_alpha_edit_;
+  CButton tip_persistent_;
+  CEdit tip_notify_edit_;
+  // Set while code writes control values (slider -> linked edit) so the
+  // EN_CHANGE round-trip does not bounce the control back.
+  bool updating_tip_group_ = false;
   std::unique_ptr<weasel::UI> preview_ui_;
   weasel::Context preview_context_;
   weasel::Status preview_status_;

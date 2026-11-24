@@ -6,6 +6,7 @@
 #include <WeaselUtility.h>
 #include <WeaselStyleColor.h>
 #include <cstdlib>
+#include <cstring>
 
 static bool IsValidColorValue(const std::string& value) {
   unsigned int parsed = 0;
@@ -13,6 +14,14 @@ static bool IsValidColorValue(const std::string& value) {
 }
 
 namespace {
+
+// R-D: the five status_* keys live in the dedicated group box; the generic
+// list must not offer a second, desynchronisable entry (handoff lesson from
+// ascii_tip_follow_cursor: two entries for one setting is how they end up
+// disagreeing).
+const char* const kStatusKeys[] = {
+    "style/status_tip_mode", "style/status_mouse_apps", "style/status_alpha",
+    "style/status_persistent", "style/status_notify_time"};
 
 void DrawColorSwatch(HDC hdc, const RECT& rc, int color) {
   const int alpha = (color >> 24) & 0xFF;
@@ -60,6 +69,37 @@ void DrawColorSwatch(HDC hdc, const RECT& rc, int color) {
   SelectObject(hdc, old_brush);
 }
 
+// Mirrors what the layered tip window does with status_alpha: the whole panel
+// fades against what is behind it. Two swatches -- left is the fully opaque
+// reference, right carries the slider's value blended over the dialog face.
+void DrawTipPreviewSwatch(HDC hdc, const RECT& rc, int alpha) {
+  const int dpi = GetDeviceCaps(hdc, LOGPIXELSY);
+  const int pad = MulDiv(2, dpi, 96);
+  const int half = (rc.right - rc.left - pad * 3) / 2;
+  if (half <= 0)
+    return;
+  const COLORREF face = GetSysColor(COLOR_BTNFACE);
+  const COLORREF ink = RGB(59, 59, 59);  // the tip's dark panel body
+  auto blend = [alpha](COLORREF top, COLORREF base) -> COLORREF {
+    return RGB(
+        (GetRValue(top) * alpha + GetRValue(base) * (255 - alpha)) / 255,
+        (GetGValue(top) * alpha + GetGValue(base) * (255 - alpha)) / 255,
+        (GetBValue(top) * alpha + GetBValue(base) * (255 - alpha)) / 255);
+  };
+  for (int i = 0; i < 2; ++i) {
+    RECT box = {rc.left + pad + i * (half + pad), rc.top + pad,
+                rc.left + pad + (i + 1) * half + i * pad, rc.bottom - pad};
+    HBRUSH brush = CreateSolidBrush(blend(ink, face));
+    FillRect(hdc, &box, brush);
+    DeleteObject(brush);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, blend(RGB(255, 255, 255), face));
+    if (i == 0)
+      DrawTextW(hdc, L"100%", -1, &box, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    // the second swatch carries no text: it shows the fade itself
+  }
+}
+
 }  // namespace
 
 LRESULT UIStyleSettingsDialog::OnMeasureItem(UINT,
@@ -86,9 +126,8 @@ LRESULT UIStyleSettingsDialog::OnDrawItem(UINT,
     return 0;
 
   if (dis->CtlID == IDC_STYLE_LIST) {
-    const auto& keys = weasel::GetStyleKeys();
     if (dis->itemID == (UINT)-1 ||
-        dis->itemID >= static_cast<UINT>(keys.size()))
+        dis->itemID >= static_cast<UINT>(visible_keys_.size()))
       return 0;
 
     HDC hdc = dis->hDC;
@@ -97,7 +136,7 @@ LRESULT UIStyleSettingsDialog::OnDrawItem(UINT,
     FillRect(hdc, &rc,
              GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
 
-    const weasel::StyleKeyInfo& info = keys[dis->itemID];
+    const weasel::StyleKeyInfo& info = *visible_keys_[dis->itemID];
     std::string current;
     settings_->GetStyleValue(info, &current);
     const auto baseline = original_style_values_.find(info.key);
@@ -133,6 +172,12 @@ LRESULT UIStyleSettingsDialog::OnDrawItem(UINT,
 
     if (dis->itemState & ODS_FOCUS)
       DrawFocusRect(hdc, &rc);
+    bHandled = TRUE;
+    return TRUE;
+  }
+
+  if (dis->CtlID == IDC_TIP_PREVIEW) {
+    DrawTipPreviewSwatch(dis->hDC, dis->rcItem, tip_alpha_.GetPos());
     bHandled = TRUE;
     return TRUE;
   }
@@ -218,6 +263,7 @@ void UIStyleSettingsDialog::Populate() {
     UpdatePreview();
   }
   PopulateStyleKeys();
+  PopulateTipGroup();
   loaded_ = true;
 }
 
@@ -230,6 +276,12 @@ LRESULT UIStyleSettingsDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&) {
   style_value_combo_.Attach(GetDlgItem(IDC_STYLE_VALUE_COMBO));
   style_value_edit_.Attach(GetDlgItem(IDC_STYLE_VALUE_EDIT));
   set_style_.Attach(GetDlgItem(IDC_SET_STYLE));
+  tip_mode_.Attach(GetDlgItem(IDC_TIP_MODE));
+  tip_apps_.Attach(GetDlgItem(IDC_TIP_MOUSE_APPS));
+  tip_alpha_.Attach(GetDlgItem(IDC_TIP_ALPHA));
+  tip_alpha_edit_.Attach(GetDlgItem(IDC_TIP_ALPHA_EDIT));
+  tip_persistent_.Attach(GetDlgItem(IDC_TIP_PERSISTENT));
+  tip_notify_edit_.Attach(GetDlgItem(IDC_TIP_NOTIFY_EDIT));
   preview_context_.preedit = weasel::Text(L"小狼毫pei se\u2038");
   weasel::TextAttribute preedit_attribute(3, 9, weasel::HIGHLIGHTED);
   preedit_attribute.range.cursor = 9;
@@ -478,24 +530,46 @@ void UIStyleSettingsDialog::UpdatePreview() {
 }
 
 const weasel::StyleKeyInfo* UIStyleSettingsDialog::SelectedStyleKey() const {
-  const int index = style_list_.GetCurSel();
-  const auto& keys = weasel::GetStyleKeys();
-  if (index < 0 || index >= static_cast<int>(keys.size()))
+  return VisibleStyleKey(style_list_.GetCurSel());
+}
+
+bool UIStyleSettingsDialog::StatusKeyHiddenInList(const char* key) {
+  for (const char* k : kStatusKeys)
+    if (std::strcmp(k, key) == 0)
+      return true;
+  return false;
+}
+
+const weasel::StyleKeyInfo* UIStyleSettingsDialog::VisibleStyleKey(
+    int index) const {
+  if (index < 0 || index >= static_cast<int>(visible_keys_.size()))
     return nullptr;
-  return &keys[index];
+  return visible_keys_[index];
+}
+
+const weasel::StyleKeyInfo* UIStyleSettingsDialog::StatusKey(
+    const char* key) const {
+  for (const auto& info : weasel::GetStyleKeys())
+    if (std::strcmp(info.key, key) == 0)
+      return &info;
+  return nullptr;
 }
 
 void UIStyleSettingsDialog::PopulateStyleKeys() {
   style_list_.ResetContent();
   original_style_values_.clear();
+  visible_keys_.clear();
   const auto& keys = weasel::GetStyleKeys();
   for (const auto& key : keys) {
     std::string original;
     if (settings_->GetStyleValue(key, &original))
       original_style_values_[key.key] = original;
+    if (StatusKeyHiddenInList(key.key))
+      continue;  // the grouped controls own these five now
+    visible_keys_.push_back(&key);
     style_list_.AddString(u8tow(weasel::Localize(key.label)).c_str());
   }
-  if (!keys.empty()) {
+  if (!visible_keys_.empty()) {
     style_list_.SetCurSel(0);
     UpdateStyleValue();
   }
@@ -643,6 +717,138 @@ LRESULT UIStyleSettingsDialog::OnStyleValueSelChange(WORD, WORD, HWND, BOOL&) {
     value = info->choices[index].value;
   }
   ApplyStyleValue(*info, value);
+  return 0;
+}
+
+void UIStyleSettingsDialog::PopulateTipGroup() {
+  if (!settings_)
+    return;
+  std::string v;
+  // anchor combo: the same localized choice list the generic dropdown used,
+  // taken from the key table so the two can never drift apart
+  const weasel::StyleKeyInfo* mode = StatusKey("style/status_tip_mode");
+  if (mode && settings_->GetStyleValue(*mode, &v)) {
+    tip_mode_.ResetContent();
+    int select = 0;
+    for (size_t i = 0; i < mode->choice_count; ++i) {
+      tip_mode_.AddString(
+          u8tow(weasel::Localize(mode->choices[i].label)).c_str());
+      if (mode->choices[i].value == v)
+        select = static_cast<int>(i);
+    }
+    tip_mode_.SetCurSel(select);
+  }
+  const weasel::StyleKeyInfo* apps = StatusKey("style/status_mouse_apps");
+  if (apps && settings_->GetStyleValue(*apps, &v))
+    tip_apps_.SetWindowText(u8tow(v).c_str());
+  const weasel::StyleKeyInfo* alpha = StatusKey("style/status_alpha");
+  if (alpha && settings_->GetStyleValue(*alpha, &v)) {
+    tip_alpha_.SetRange(0, 255, TRUE);
+    tip_alpha_.SetTicFreq(16);
+    const int a = std::atoi(v.c_str());
+    tip_alpha_.SetPos(a);
+    updating_tip_group_ = true;
+    tip_alpha_edit_.SetWindowText(std::to_wstring(a).c_str());
+    updating_tip_group_ = false;
+  }
+  const weasel::StyleKeyInfo* pers = StatusKey("style/status_persistent");
+  if (pers && settings_->GetStyleValue(*pers, &v))
+    tip_persistent_.SetCheck(v == "true" ? BST_CHECKED : BST_UNCHECKED);
+  const weasel::StyleKeyInfo* notify = StatusKey("style/status_notify_time");
+  if (notify && settings_->GetStyleValue(*notify, &v))
+    tip_notify_edit_.SetWindowText(u8tow(v).c_str());
+  RefreshTipPreview();
+}
+
+void UIStyleSettingsDialog::RefreshTipPreview() {
+  HWND h = GetDlgItem(IDC_TIP_PREVIEW);
+  if (h)
+    ::InvalidateRect(h, nullptr, TRUE);  // the swatch only, not the dialog;
+                                         // CWindow would shadow the API with a
+                                         // 2-arg member
+}
+
+LRESULT UIStyleSettingsDialog::OnTipModeSelChange(WORD, WORD, HWND, BOOL&) {
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_tip_mode");
+  const int index = tip_mode_.GetCurSel();
+  if (!info || index < 0 || index >= static_cast<int>(info->choice_count))
+    return 0;
+  ApplyStyleValue(*info, info->choices[index].value);
+  return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnTipAppsChanged(WORD, WORD, HWND, BOOL&) {
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_mouse_apps");
+  if (!info)
+    return 0;
+  CString value;
+  tip_apps_.GetWindowText(value);
+  ApplyStyleValue(*info, wtou8(std::wstring(value.GetString())));
+  return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnTipPersistentClick(WORD, WORD, HWND, BOOL&) {
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_persistent");
+  if (!info)
+    return 0;
+  ApplyStyleValue(*info,
+                  tip_persistent_.GetCheck() == BST_CHECKED ? "true" : "false");
+  return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnTipNotifyEditChange(WORD, WORD, HWND, BOOL&) {
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_notify_time");
+  if (!info)
+    return 0;
+  CString value;
+  tip_notify_edit_.GetWindowText(value);
+  ApplyStyleValue(*info, wtou8(std::wstring(value.GetString())));
+  return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnHScroll(UINT,
+                                         WPARAM wParam,
+                                         LPARAM lParam,
+                                         BOOL&) {
+  if (reinterpret_cast<HWND>(lParam) != tip_alpha_.m_hWnd)
+    return 0;
+  const WORD code = LOWORD(wParam);
+  const int pos = tip_alpha_.GetPos();
+  if (code == TB_THUMBTRACK) {
+    // Dragging: number and swatch follow live, the config stays untouched --
+    // writing per-pixel would thrash the override map and the preview.
+    updating_tip_group_ = true;
+    tip_alpha_edit_.SetWindowText(std::to_wstring(pos).c_str());
+    updating_tip_group_ = false;
+    RefreshTipPreview();
+    return 0;
+  }
+  if (code == TB_THUMBPOSITION || code == TB_ENDTRACK) {
+    const weasel::StyleKeyInfo* info = StatusKey("style/status_alpha");
+    if (!info)
+      return 0;
+    updating_tip_group_ = true;
+    tip_alpha_edit_.SetWindowText(std::to_wstring(pos).c_str());
+    updating_tip_group_ = false;
+    ApplyStyleValue(*info, std::to_string(pos));  // memory-only until OK
+    RefreshTipPreview();
+  }
+  return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnTipAlphaEditChange(WORD, WORD, HWND, BOOL&) {
+  if (updating_tip_group_)  // programmatic SetWindowText, not the user
+    return 0;
+  CString text;
+  tip_alpha_edit_.GetWindowText(text);
+  const int v = _wtoi(text.GetString());
+  if (v < 0 || v > 255)  // mid-typing or out of range: leave the slider alone,
+    return 0;            // ValidateStyleInt rejects the write itself
+  tip_alpha_.SetPos(v);
+  RefreshTipPreview();
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_alpha");
+  if (info)
+    ApplyStyleValue(*info, std::to_string(v));
   return 0;
 }
 
