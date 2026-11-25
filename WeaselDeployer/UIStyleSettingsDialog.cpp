@@ -836,20 +836,44 @@ LRESULT UIStyleSettingsDialog::OnHScroll(UINT,
   return 0;
 }
 
-LRESULT UIStyleSettingsDialog::OnTipAlphaEditChange(WORD, WORD, HWND, BOOL&) {
+LRESULT UIStyleSettingsDialog::OnTipAlphaEditLive(WORD, WORD, HWND, BOOL&) {
   if (updating_tip_group_)  // programmatic SetWindowText, not the user
     return 0;
   CString text;
   tip_alpha_edit_.GetWindowText(text);
   const int v = _wtoi(text.GetString());
-  if (v < 0 || v > 255)  // mid-typing or out of range: leave the slider alone,
-    return 0;            // ValidateStyleInt rejects the write itself
+  // Per keystroke this only follows the display. Writing here stored every
+  // in-range prefix of a rejected number (typing 999 committed 99, silently).
+  if (v < 0 || v > 255)
+    return 0;
   tip_alpha_.SetPos(v);
   RefreshTipPreview();
-  const weasel::StyleKeyInfo* info = StatusKey("style/status_alpha");
-  if (info)
-    ApplyStyleValue(*info, std::to_string(v));
   return 0;
+}
+
+LRESULT UIStyleSettingsDialog::OnTipAlphaEditCommit(WORD, WORD, HWND, BOOL&) {
+  if (updating_tip_group_)  // the slider's own write-back, nothing to commit
+    return 0;
+  const weasel::StyleKeyInfo* info = StatusKey("style/status_alpha");
+  if (!info)
+    return 0;
+  CString text;
+  tip_alpha_edit_.GetWindowText(text);
+  // Empty means the operator cleared the field, not a value of zero.
+  if (*text.GetString() == L'\0') {
+    RestoreAlphaEdit();
+    return 0;
+  }
+  if (!ApplyStyleValue(*info, wtou8(std::wstring(text.GetString()))))
+    RestoreAlphaEdit();  // ValidateStyleInt already explained the rejection
+  return 0;
+}
+
+void UIStyleSettingsDialog::RestoreAlphaEdit() {
+  updating_tip_group_ = true;
+  tip_alpha_edit_.SetWindowText(std::to_wstring(tip_alpha_.GetPos()).c_str());
+  updating_tip_group_ = false;
+  RefreshTipPreview();
 }
 
 LRESULT UIStyleSettingsDialog::OnSetStyle(WORD, WORD, HWND, BOOL&) {

@@ -33,8 +33,8 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   MESSAGE_HANDLER(WM_HSCROLL, OnHScroll)
   COMMAND_HANDLER(IDC_TIP_MODE, CBN_SELCHANGE, OnTipModeSelChange)
   COMMAND_HANDLER(IDC_TIP_MOUSE_APPS, EN_KILLFOCUS, OnTipAppsChanged)
-  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_CHANGE, OnTipAlphaEditChange)
-  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_KILLFOCUS, OnTipAlphaEditChange)
+  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_CHANGE, OnTipAlphaEditLive)
+  COMMAND_HANDLER(IDC_TIP_ALPHA_EDIT, EN_KILLFOCUS, OnTipAlphaEditCommit)
   COMMAND_HANDLER(IDC_TIP_PERSISTENT, BN_CLICKED, OnTipPersistentClick)
   COMMAND_HANDLER(IDC_TIP_NOTIFY_EDIT, EN_KILLFOCUS, OnTipNotifyEditChange)
   END_MSG_MAP()
@@ -55,7 +55,8 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   LRESULT OnHScroll(UINT, WPARAM, LPARAM, BOOL&);
   LRESULT OnTipModeSelChange(WORD, WORD, HWND, BOOL&);
   LRESULT OnTipAppsChanged(WORD, WORD, HWND, BOOL&);
-  LRESULT OnTipAlphaEditChange(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipAlphaEditLive(WORD, WORD, HWND, BOOL&);
+  LRESULT OnTipAlphaEditCommit(WORD, WORD, HWND, BOOL&);
   LRESULT OnTipPersistentClick(WORD, WORD, HWND, BOOL&);
   LRESULT OnTipNotifyEditChange(WORD, WORD, HWND, BOOL&);
 
@@ -77,6 +78,10 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   const weasel::StyleKeyInfo* StatusKey(const char* key) const;
   void PopulateTipGroup();
   void RefreshTipPreview();
+  // Put the slider's current (last accepted) value back into the linked edit
+  // after a rejected or half-typed entry, so the field never shows a number
+  // that the config does not hold.
+  void RestoreAlphaEdit();
 
   UIStyleSettings* settings_;
   bool loaded_;
