@@ -746,6 +746,7 @@ void UIStyleSettingsDialog::PopulateTipGroup() {
     tip_alpha_.SetRange(0, 255, TRUE);
     tip_alpha_.SetTicFreq(16);
     const int a = std::atoi(v.c_str());
+    tip_alpha_accepted_ = a;
     tip_alpha_.SetPos(a);
     updating_tip_group_ = true;
     tip_alpha_edit_.SetWindowText(std::to_wstring(a).c_str());
@@ -831,6 +832,7 @@ LRESULT UIStyleSettingsDialog::OnHScroll(UINT,
     tip_alpha_edit_.SetWindowText(std::to_wstring(pos).c_str());
     updating_tip_group_ = false;
     ApplyStyleValue(*info, std::to_string(pos));  // memory-only until OK
+    tip_alpha_accepted_ = pos;
     RefreshTipPreview();
   }
   return 0;
@@ -866,12 +868,15 @@ LRESULT UIStyleSettingsDialog::OnTipAlphaEditCommit(WORD, WORD, HWND, BOOL&) {
   }
   if (!ApplyStyleValue(*info, wtou8(std::wstring(text.GetString()))))
     RestoreAlphaEdit();  // ValidateStyleInt already explained the rejection
+  else
+    tip_alpha_accepted_ = _wtoi(text.GetString());
   return 0;
 }
 
 void UIStyleSettingsDialog::RestoreAlphaEdit() {
   updating_tip_group_ = true;
-  tip_alpha_edit_.SetWindowText(std::to_wstring(tip_alpha_.GetPos()).c_str());
+  tip_alpha_.SetPos(tip_alpha_accepted_);
+  tip_alpha_edit_.SetWindowText(std::to_wstring(tip_alpha_accepted_).c_str());
   updating_tip_group_ = false;
   RefreshTipPreview();
 }

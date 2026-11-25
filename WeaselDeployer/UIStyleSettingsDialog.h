@@ -112,6 +112,10 @@ class UIStyleSettingsDialog : public CDialogDpiAware<UIStyleSettingsDialog> {
   // Set while code writes control values (slider -> linked edit) so the
   // EN_CHANGE round-trip does not bounce the control back.
   bool updating_tip_group_ = false;
+  // Last value accepted into the in-memory style override. The live slider may
+  // temporarily show an in-range prefix while the user is still typing (99
+  // while entering 999); rejection must restore this, not that prefix.
+  int tip_alpha_accepted_ = 100;
   std::unique_ptr<weasel::UI> preview_ui_;
   weasel::Context preview_context_;
   weasel::Status preview_status_;
