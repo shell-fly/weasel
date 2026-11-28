@@ -7,8 +7,17 @@
 #include <WeaselUtility.h>
 #include "WeaselDeployer.h"
 
+namespace {
+constexpr int kDefaultPageSize = 5;
+constexpr int kMinPageSize = 1;
+constexpr int kMaxPageSize = 9;
+}  // namespace
+
 SwitcherSettingsDialog::SwitcherSettingsDialog(RimeSwitcherSettings* settings)
-    : settings_(settings), loaded_(false), modified_(false) {
+    : settings_(settings),
+      loaded_(false),
+      modified_(false),
+      original_page_size_(kDefaultPageSize) {
   api_ = (RimeLeversApi*)rime_get_api()->find_module("levers")->get_api();
 }
 
@@ -78,6 +87,74 @@ void SwitcherSettingsDialog::ShowDetails(RimeSchemaInfo* info) {
   description_.SetWindowTextW(txt.c_str());
 }
 
+void SwitcherSettingsDialog::PopulatePageSize() {
+  original_page_size_ = kDefaultPageSize;
+  RimeConfig config = {0};
+  if (api_ && settings_ &&
+      api_->settings_get_config(
+          reinterpret_cast<RimeCustomSettings*>(settings_), &config)) {
+    int value = 0;
+    RimeApi* rime = rime_get_api();
+    if (rime->config_get_int(&config, "menu/page_size", &value) && value >= 1) {
+      original_page_size_ = value;
+    }
+  }
+  // settings_get_config 返回内部配置的借用指针，不能 config_close。
+  page_size_.LimitText(2);
+  CString text;
+  text.Format(L"%d", original_page_size_);
+  page_size_.SetWindowText(text);
+}
+
+bool SwitcherSettingsDialog::ReadPageSize(int* value) const {
+  if (!value)
+    return false;
+  CString text;
+  page_size_.GetWindowText(text);
+  if (text.IsEmpty())
+    return false;
+  int parsed = 0;
+  for (int i = 0; i < text.GetLength(); ++i) {
+    const wchar_t ch = text.GetAt(i);
+    if (ch < L'0' || ch > L'9')
+      return false;
+    parsed = parsed * 10 + (ch - L'0');
+  }
+  *value = parsed;
+  return true;
+}
+
+bool SwitcherSettingsDialog::ApplyPageSize() {
+  int value = 0;
+  if (!ReadPageSize(&value)) {
+    MSG_BY_IDS(IDS_STR_PAGE_SIZE_INVALID, IDS_STR_NOT_REGULAR,
+               MB_OK | MB_ICONEXCLAMATION);
+    page_size_.SetFocus();
+    page_size_.SetSel(0, -1);
+    return false;
+  }
+  if (value == original_page_size_)
+    return true;
+  if (value < kMinPageSize || value > kMaxPageSize) {
+    MSG_BY_IDS(IDS_STR_PAGE_SIZE_INVALID, IDS_STR_NOT_REGULAR,
+               MB_OK | MB_ICONEXCLAMATION);
+    page_size_.SetFocus();
+    page_size_.SetSel(0, -1);
+    return false;
+  }
+  if (!api_ || !settings_ ||
+      !api_->customize_int(reinterpret_cast<RimeCustomSettings*>(settings_),
+                           "menu/page_size", value)) {
+    MSG_BY_IDS(IDS_STR_PAGE_SIZE_SAVE_FAILED, IDS_STR_SAD,
+               MB_OK | MB_ICONERROR);
+    page_size_.SetFocus();
+    page_size_.SetSel(0, -1);
+    return false;
+  }
+  original_page_size_ = value;
+  return true;
+}
+
 LRESULT SwitcherSettingsDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&) {
   schema_list_.SubclassWindow(GetDlgItem(IDC_SCHEMA_LIST));
   schema_list_.SetExtendedListViewStyle(LVS_EX_FULLROWSELECT,
@@ -94,6 +171,9 @@ LRESULT SwitcherSettingsDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&) {
 
   hotkeys_.Attach(GetDlgItem(IDC_HOTKEYS));
   hotkeys_.EnableWindow(FALSE);
+
+  page_size_.Attach(GetDlgItem(IDC_PAGE_SIZE));
+  PopulatePageSize();
 
   get_schemata_.Attach(GetDlgItem(IDC_GET_SCHEMATA));
   get_schemata_.EnableWindow(TRUE);
@@ -180,6 +260,8 @@ LRESULT SwitcherSettingsDialog::OnOK(WORD, WORD code, HWND, BOOL&) {
     api_->select_schemas(settings_, selection, count);
     delete selection;
   }
+  if (!ApplyPageSize())
+    return 0;
   EndDialog(code);
   return 0;
 }

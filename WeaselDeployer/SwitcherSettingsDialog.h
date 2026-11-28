@@ -29,6 +29,9 @@ class SwitcherSettingsDialog : public CDialogDpiAware<SwitcherSettingsDialog> {
 
   void Populate();
   void ShowDetails(RimeSchemaInfo* info);
+  bool ReadPageSize(int* value) const;
+  bool ApplyPageSize();
+  void PopulatePageSize();
 
   RimeLeversApi* api_;
   RimeSwitcherSettings* settings_;
@@ -39,4 +42,6 @@ class SwitcherSettingsDialog : public CDialogDpiAware<SwitcherSettingsDialog> {
   CStatic description_;
   CEdit hotkeys_;
   CButton get_schemata_;
+  CEdit page_size_;
+  int original_page_size_;
 };

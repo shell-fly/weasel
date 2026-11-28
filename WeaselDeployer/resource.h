@@ -38,6 +38,8 @@
 #define IDS_STR_DICT_SNAPSHOT           156
 #define IDS_STR_KCSS_DICT_SNAPSHOT      157
 #define IDS_STR_HELP                    158
+#define IDS_STR_PAGE_SIZE_INVALID        159
+#define IDS_STR_PAGE_SIZE_SAVE_FAILED    160
 #define IDC_SCHEMA_LIST                 1000
 #define IDC_SCHEMA_DESCRIPTION          1001
 #define IDC_GET_SCHEMATA                1002
@@ -64,6 +66,7 @@
 #define IDC_TIP_PERSISTENT            1023
 #define IDC_TIP_NOTIFY_EDIT           1024
 #define IDC_TIP_PREVIEW               1025
+#define IDC_PAGE_SIZE                    1026
 
 #define IDD_DIALOG_FONT          1999
 #define IDC_CBB_FONTPICKER       2000
@@ -87,7 +90,7 @@
 #define _APS_NO_MFC                     1
 #define _APS_NEXT_RESOURCE_VALUE        135
 #define _APS_NEXT_COMMAND_VALUE         32771
-#define _APS_NEXT_CONTROL_VALUE         1026
+#define _APS_NEXT_CONTROL_VALUE         1027
 #define _APS_NEXT_SYMED_VALUE           110
 #endif
 #endif
