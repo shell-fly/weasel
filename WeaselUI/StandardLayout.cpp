@@ -102,6 +102,7 @@ void StandardLayout::RecalculateSizes() {
 }
 
 void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
+  _statusBadgeRect.SetRectEmpty();
   // rule 1. status icon is middle-aligned with preedit text or auxiliary text,
   // whichever comes first rule 2. there is a spacing between preedit/aux text
   // and the status icon rule 3. status icon is right aligned in WeaselPanel,
@@ -131,7 +132,16 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
       } else {
         _statusIconRect.SetRect(0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
         _statusIconRect.OffsetRect(offsetX, offsetY);
-        *width = STATUS_ICON_SIZE;
+        if (ShouldDisplayStatusBadge()) {
+          const int badgeLeft = _statusIconRect.right + STATUS_BADGE_GAP;
+          const int badgeTop =
+              _statusIconRect.top + (STATUS_ICON_SIZE - STATUS_BADGE_SIZE) / 2;
+          _statusBadgeRect.SetRect(badgeLeft, badgeTop,
+                                   badgeLeft + STATUS_BADGE_SIZE,
+                                   badgeTop + STATUS_BADGE_SIZE);
+        }
+        *width =
+            ShouldDisplayStatusBadge() ? STATUS_GROUP_WIDTH : STATUS_ICON_SIZE;
         *height =
             (_style.vertical_text_with_wrap ? offsetY : 0) + STATUS_ICON_SIZE;
       }
@@ -157,12 +167,24 @@ void StandardLayout::_UpdateStatusIconLayout(int* width, int* height) {
       } else {
         _statusIconRect.SetRect(0, 0, STATUS_ICON_SIZE, STATUS_ICON_SIZE);
         _statusIconRect.OffsetRect(offsetX, offsetY);
-        *width = *height = STATUS_ICON_SIZE;
+        if (ShouldDisplayStatusBadge()) {
+          const int badgeLeft = _statusIconRect.right + STATUS_BADGE_GAP;
+          const int badgeTop =
+              _statusIconRect.top + (STATUS_ICON_SIZE - STATUS_BADGE_SIZE) / 2;
+          _statusBadgeRect.SetRect(badgeLeft, badgeTop,
+                                   badgeLeft + STATUS_BADGE_SIZE,
+                                   badgeTop + STATUS_BADGE_SIZE);
+        }
+        *width =
+            ShouldDisplayStatusBadge() ? STATUS_GROUP_WIDTH : STATUS_ICON_SIZE;
+        *height = STATUS_ICON_SIZE;
       }
     }
   }
-  if (IS_FULLSCREENLAYOUT(_style))
+  if (IS_FULLSCREENLAYOUT(_style)) {
     _statusIconRect.OffsetRect(-_style.border, -_style.border);
+    _statusBadgeRect.OffsetRect(-_style.border, -_style.border);
+  }
 }
 
 void StandardLayout::_CalcPageIndicator(bool vertical_text_layout,
@@ -207,6 +229,11 @@ bool StandardLayout::ShouldDisplayStatusIcon() const {
             _style.layout_type == UIStyle::LAYOUT_VERTICAL_FULLSCREEN ||
             _style.layout_type == UIStyle::LAYOUT_VERTICAL_TEXT_FULLSCREEN) &&
            !_context.aux.empty());
+}
+
+bool StandardLayout::ShouldDisplayStatusBadge() const {
+  return ShouldDisplayStatusIcon() && _context.empty() &&
+         _context.aux.str.empty() && !_status.composing;
 }
 
 bool StandardLayout::_IsHighlightOverCandidateWindow(const CRect& rc) {

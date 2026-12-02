@@ -53,6 +53,17 @@ wstring FormatCandidateLabel(const wstring& label, const wchar_t* format) {
   swprintf_s<128>(buffer, format, label.c_str());
   return wstring(buffer);
 }
+
+HINSTANCE GetWeaselUIInstance() {
+  HMODULE module = nullptr;
+  if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                             GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCWSTR>(&FormatCandidateLabel),
+                         &module)) {
+    return module;
+  }
+  return GetModuleHandle(nullptr);
+}
 }  // namespace
 
 void LoadIconIfNeed(wstring& oicofile,
@@ -65,7 +76,7 @@ void LoadIconIfNeed(wstring& oicofile,
     DestroyIcon(hIcon);
   oicofile = icofile;
   const int STATUS_ICON_SIZE = GetSystemMetrics(SM_CXICON);
-  HINSTANCE hInstance = GetModuleHandle(NULL);
+  HINSTANCE hInstance = GetWeaselUIInstance();
   if (!icofile.empty() && fs::exists(fs::path(icofile)))
     hIcon =
         (HICON)LoadImage(hInstance, icofile.c_str(), IMAGE_ICON,
@@ -90,7 +101,7 @@ WeaselPanel::WeaselPanel(UI& ui)
       hide_candidates(false) {
   // Prepare shared graphics resources early to reduce first paint latency.
   m_pD2D = std::make_shared<D2D>(m_style);
-  auto hInstance = GetModuleHandle(nullptr);
+  auto hInstance = GetWeaselUIInstance();
   m_iconAlpha = (HICON)LoadImage(hInstance, MAKEINTRESOURCE(IDI_EN), IMAGE_ICON,
                                  STATUS_ICON_SIZE, STATUS_ICON_SIZE, LR_SHARED);
   m_iconEnabled =
@@ -105,6 +116,12 @@ WeaselPanel::WeaselPanel(UI& ui)
   m_iconDisabled =
       (HICON)LoadImage(hInstance, MAKEINTRESOURCE(IDI_RELOAD), IMAGE_ICON,
                        STATUS_ICON_SIZE, STATUS_ICON_SIZE, LR_SHARED);
+  m_iconCapsOn =
+      (HICON)LoadImage(hInstance, MAKEINTRESOURCE(IDI_CAPS_LOCK_ON), IMAGE_ICON,
+                       STATUS_BADGE_SIZE, STATUS_BADGE_SIZE, LR_SHARED);
+  m_iconCapsOff = (HICON)LoadImage(
+      hInstance, MAKEINTRESOURCE(IDI_CAPS_LOCK_OFF), IMAGE_ICON,
+      STATUS_BADGE_SIZE, STATUS_BADGE_SIZE, LR_SHARED);
 }
 
 BOOL WeaselPanel::IsWindow() const {
@@ -159,6 +176,14 @@ void WeaselPanel::ShowWindow(int nCmdShow) {
         if (!m_style.font_face.empty())
           m_pD2D->InitDirectWriteResources();
       }
+      /* Showing a hidden window (SW_SHOWNA) does not invalidate anything, so
+         a tip raised over a freshly attached swap chain surfaced as an empty
+         frame: measured 2026-12-01, every Caps-forced ShowStatusTip ran with
+         the window visible yet D2Render was never called -- zero paint
+         frames in the host process while the server-side copy drew fine.
+         Force one synchronous pass through the same funnel that owns every
+         visibility transition. */
+      RedrawWindow();
     }
   }
   /* Visibility just changed, and the follow predicate includes
@@ -243,7 +268,10 @@ bool WeaselPanel::_TipTargetRect(RECT* rc) {
   POINT p;
   if (!::GetCursorPos(&p))
     return false;
-  const int size = STATUS_ICON_SIZE;
+  const bool status_group = m_ctx.empty() && !m_status.composing && m_layout &&
+                            m_layout->ShouldDisplayStatusBadge();
+  const int tipWidth = status_group ? STATUS_GROUP_WIDTH : STATUS_ICON_SIZE;
+  const int tipHeight = STATUS_ICON_SIZE;
   RECT win{};
   const bool have_win = m_parent != nullptr &&
                         ::GetWindowRect(m_parent, &win) &&
@@ -252,7 +280,7 @@ bool WeaselPanel::_TipTargetRect(RECT* rc) {
       p.y <= win.bottom) {
     const int dx = DPI_SCALE(kTipMouseOffsetX);
     const int dy = DPI_SCALE(kTipMouseOffsetY);
-    *rc = RECT{p.x + dx, p.y + dy, p.x + dx + size, p.y + dy + size};
+    *rc = RECT{p.x + dx, p.y + dy, p.x + dx + tipWidth, p.y + dy + tipHeight};
     return true;
   }
   if (have_win) {
@@ -262,12 +290,12 @@ bool WeaselPanel::_TipTargetRect(RECT* rc) {
     const int gap = DPI_SCALE(kTipCornerGap);
     const int cx = (win.left + win.right) / 2;
     const int by = win.bottom - gap;
-    *rc = RECT{cx - size / 2, by - size, cx + size / 2, by};
+    *rc = RECT{cx - tipWidth / 2, by - tipHeight, cx + tipWidth / 2, by};
     return true;
   }
   // No usable host window handle (UWP views, a host that closed the window):
   // a tip beside the pointer still beats an absent one.
-  *rc = RECT{p.x, p.y, p.x + size, p.y + size};
+  *rc = RECT{p.x, p.y, p.x + tipWidth, p.y + tipHeight};
   return true;
 }
 
@@ -365,8 +393,11 @@ void WeaselPanel::MoveTo(RECT rc) {
       } else {
         POINT p;
         ::GetCursorPos(&p);
-        m_inputPos =
-            RECT{p.x - STATUS_ICON_SIZE, p.y - STATUS_ICON_SIZE, p.x, p.y};
+        const int tipWidth = m_layout->ShouldDisplayStatusBadge()
+                                 ? STATUS_GROUP_WIDTH
+                                 : STATUS_ICON_SIZE;
+        const int tipHeight = STATUS_ICON_SIZE;
+        m_inputPos = RECT{p.x - tipWidth, p.y - tipHeight, p.x, p.y};
       }
     }
     m_inputPos.bottom += 6;
@@ -642,6 +673,19 @@ void WeaselPanel::DoPaint() {
                      ? m_iconEnabled
                      : (m_status.full_shape ? m_iconFull : m_iconHalf));
       HRESULT hrIcon = m_pD2D->GetCachedBmpFromIcon(ico, pBitmap);
+      // status_alpha scales the icon opacity so a persistent tip does not
+      // hide the text under it. 255 maps to exactly 1.0f, which is the
+      // default of this overload, so existing setups draw pixel-identical to
+      // before. Clamp again here: a mismatched TSF DLL can still deliver a
+      // garbage style over IPC. Written without min/max because windows.h
+      // defines those as macros in this translation unit, which turns
+      // std::min(...) into a syntax error (C2589).
+      int alpha255 = m_style.status_alpha;
+      if (alpha255 < 0)
+        alpha255 = 0;
+      if (alpha255 > 255)
+        alpha255 = 255;
+      const float opacity = alpha255 / 255.0f;
       // Draw the bitmap
       if (SUCCEEDED(hrIcon) && pBitmap) {
         auto iconRect = m_layout->GetStatusIconRect();
@@ -649,20 +693,21 @@ void WeaselPanel::DoPaint() {
           iconRect.OffsetRect(0, m_offsety_preedit);
         D2D1_RECT_F iconRectf = D2D1::RectF(iconRect.left, iconRect.top,
                                             iconRect.right, iconRect.bottom);
-        // status_alpha scales the icon opacity so a persistent tip does not
-        // hide the text under it. 255 maps to exactly 1.0f, which is the
-        // default of this overload, so existing setups draw pixel-identical to
-        // before. Clamp again here: a mismatched TSF DLL can still deliver a
-        // garbage style over IPC. Written without min/max because windows.h
-        // defines those as macros in this translation unit, which turns
-        // std::min(...) into a syntax error (C2589).
-        int alpha255 = m_style.status_alpha;
-        if (alpha255 < 0)
-          alpha255 = 0;
-        if (alpha255 > 255)
-          alpha255 = 255;
-        const float opacity = alpha255 / 255.0f;
         m_pD2D->dc->DrawBitmap(pBitmap.Get(), iconRectf, opacity);
+      }
+
+      if (m_layout->ShouldDisplayStatusBadge()) {
+        HICON badgeIcon = m_status.caps_lock ? m_iconCapsOn : m_iconCapsOff;
+        ComPtr<ID2D1Bitmap1> pBadgeBitmap;
+        HRESULT hrBadge = m_pD2D->GetCachedBmpFromIcon(badgeIcon, pBadgeBitmap);
+        if (SUCCEEDED(hrBadge) && pBadgeBitmap) {
+          auto badgeRect = m_layout->GetStatusBadgeRect();
+          if (m_istorepos)
+            badgeRect.OffsetRect(0, m_offsety_preedit);
+          D2D1_RECT_F badgeRectf = D2D1::RectF(
+              badgeRect.left, badgeRect.top, badgeRect.right, badgeRect.bottom);
+          m_pD2D->dc->DrawBitmap(pBadgeBitmap.Get(), badgeRectf, opacity);
+        }
       }
     }
   }

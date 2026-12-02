@@ -536,6 +536,7 @@ void RimeWithWeaselHandler::_UpdateUI(WeaselSessionId ipc_id) {
     weasel_status.disabled = m_disabled;
 
   _GetStatus(weasel_status, ipc_id, weasel_context);
+  weasel_status.caps_lock = GetEffectiveCapsLock();
 
   SessionStatus& session_status = get_session_status(ipc_id);
   if (rime_api->get_option(session_id, "inline_preedit"))

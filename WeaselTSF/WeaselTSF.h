@@ -136,7 +136,9 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   bool _EnsureServerConnected();
 
   /* UI */
-  void _UpdateUI(const weasel::Context& ctx, const weasel::Status& status);
+  void _UpdateUI(const weasel::Context& ctx,
+                 const weasel::Status& status,
+                 bool forceStatusTip = false);
   void _StartUI();
   void _EndUI();
   void _ShowUI();
@@ -241,6 +243,9 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   std::shared_ptr<weasel::Context> _pendingUIContext;
   weasel::Status _pendingUIStatus;
   bool _hasPendingUI = false;
+  weasel::Context _lastUIContext;
+  weasel::Status _lastUIStatus;
+  bool _hasLastUI = false;
 
   /* Reentrancy guard.
    * ITfCompartment::SetValue notifies sinks synchronously, so writing a

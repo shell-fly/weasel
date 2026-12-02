@@ -133,6 +133,8 @@ class WeaselPanel {
   HICON m_iconFull;
   HICON m_iconHalf;
   HICON m_iconDisabled;
+  HICON m_iconCapsOn;
+  HICON m_iconCapsOff;
   wstring m_current_zhung_icon;
   wstring m_current_ascii_icon;
   wstring m_current_half_icon;

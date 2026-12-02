@@ -2,11 +2,8 @@
 #include "WeaselIPC.h"
 #include "WeaselTSF.h"
 #include <KeyEvent.h>
+#include <WeaselUI.h>
 #include "CandidateList.h"
-
-static weasel::KeyEvent prevKeyEvent;
-static BOOL prevfEaten = FALSE;
-static int keyCountToSimulate = 0;
 
 void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
   // when _IsKeyboardDisabled don't eat the key,
@@ -21,9 +18,25 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     *pfEaten = FALSE;
     return;
   }
+
+  // Caps Lock 的状态由小狼毫维护；仅在输入法可用时拦截和切换。
+  if (wParam == VK_CAPITAL) {
+    KeyInfo kinfo(lParam);
+    if (!kinfo.isKeyUp && !kinfo.prevKeyState) {
+      weasel::ToggleEffectiveCapsLock();
+      if (_hasLastUI)
+        _UpdateUI(_lastUIContext, _lastUIStatus, true);
+      m_client.FocusIn();
+    }
+    *pfEaten = TRUE;
+    return;
+  }
+
   weasel::KeyEvent ke;
   GetKeyboardState(_lpbKeyState);
-  if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam, _lpbKeyState, ke)) {
+  const bool effectiveCapsLock = weasel::GetEffectiveCapsLock();
+  if (!ConvertKeyEvent(static_cast<UINT>(wParam), lParam, _lpbKeyState,
+                       effectiveCapsLock, ke)) {
     /* Unknown key event */
     *pfEaten = FALSE;
   } else {
@@ -34,31 +47,7 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
       else if (ke.keycode == ibus::Down)
         ke.keycode = ibus::Up;
     }
-    if (!keyCountToSimulate)
-      *pfEaten = (BOOL)m_client.ProcessKeyEvent(ke);
-
-    if (ke.keycode == ibus::Caps_Lock) {
-      if (prevKeyEvent.keycode == ibus::Caps_Lock && prevfEaten == TRUE &&
-          (ke.mask & ibus::RELEASE_MASK) && (!keyCountToSimulate)) {
-        if ((GetKeyState(VK_CAPITAL) & 0x01)) {
-          if (_committed || (!*pfEaten && _status.composing)) {
-            keyCountToSimulate = 2;
-            INPUT inputs[2];
-            inputs[0].type = INPUT_KEYBOARD;
-            inputs[0].ki = {VK_CAPITAL, 0, 0, 0, 0};
-            inputs[1].type = INPUT_KEYBOARD;
-            inputs[1].ki = {VK_CAPITAL, 0, KEYEVENTF_KEYUP, 0, 0};
-            ::SendInput(sizeof(inputs) / sizeof(INPUT), inputs, sizeof(INPUT));
-          }
-        }
-        *pfEaten = TRUE;
-      }
-      if (keyCountToSimulate)
-        keyCountToSimulate--;
-    }
-
-    prevfEaten = *pfEaten;
-    prevKeyEvent = ke;
+    *pfEaten = (BOOL)m_client.ProcessKeyEvent(ke);
   }
 }
 
@@ -93,7 +82,8 @@ STDMETHODIMP WeaselTSF::OnTestKeyDown(ITfContext* pContext,
     return S_OK;
   }
   _ProcessKeyEvent(wParam, lParam, pfEaten);
-  _UpdateComposition(pContext);
+  if (wParam != VK_CAPITAL)
+    _UpdateComposition(pContext);
   if (*pfEaten)
     _fTestKeyDownPending = TRUE;
   return S_OK;
@@ -109,7 +99,8 @@ STDMETHODIMP WeaselTSF::OnKeyDown(ITfContext* pContext,
     *pfEaten = TRUE;
   } else {
     _ProcessKeyEvent(wParam, lParam, pfEaten);
-    _UpdateComposition(pContext);
+    if (wParam != VK_CAPITAL)
+      _UpdateComposition(pContext);
   }
   return S_OK;
 }
@@ -124,7 +115,8 @@ STDMETHODIMP WeaselTSF::OnTestKeyUp(ITfContext* pContext,
     return S_OK;
   }
   _ProcessKeyEvent(wParam, lParam, pfEaten);
-  _UpdateComposition(pContext);
+  if (wParam != VK_CAPITAL)
+    _UpdateComposition(pContext);
   if (*pfEaten)
     _fTestKeyUpPending = TRUE;
   return S_OK;
@@ -140,7 +132,7 @@ STDMETHODIMP WeaselTSF::OnKeyUp(ITfContext* pContext,
     *pfEaten = TRUE;
   } else {
     _ProcessKeyEvent(wParam, lParam, pfEaten);
-    if (!_async_edit)
+    if (wParam != VK_CAPITAL && !_async_edit)
       _UpdateComposition(pContext);
   }
   return S_OK;

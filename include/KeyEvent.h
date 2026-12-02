@@ -30,6 +30,7 @@ struct KeyEvent {
 bool ConvertKeyEvent(UINT vkey,
                      KeyInfo kinfo,
                      const LPBYTE keyState,
+                     bool effectiveCapsLock,
                      weasel::KeyEvent& result);
 
 namespace ibus {

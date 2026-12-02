@@ -2,6 +2,105 @@
 #include <WeaselUI.h>
 
 namespace weasel {
+struct EffectiveCapsLockState {
+  LONG enabled;
+  LONG initialized;
+};
+
+namespace {
+constexpr wchar_t kEffectiveCapsLockMapping[] =
+    L"Local\\Weasel.EffectiveCapsLock.v1";
+constexpr wchar_t kEffectiveCapsLockMutex[] =
+    L"Local\\Weasel.EffectiveCapsLock.v1.Mutex";
+
+class EffectiveCapsLock {
+ public:
+  EffectiveCapsLock() { Open(); }
+  ~EffectiveCapsLock() {
+    if (state_)
+      UnmapViewOfFile(state_);
+    if (mapping_)
+      CloseHandle(mapping_);
+    if (mutex_)
+      CloseHandle(mutex_);
+  }
+
+  bool enabled() {
+    if (!Lock())
+      return false;
+    const bool value =
+        state_ ? InterlockedCompareExchange(&state_->enabled, 0, 0) != 0
+               : InterlockedCompareExchange(&fallback_enabled_, 0, 0) != 0;
+    Unlock();
+    return value;
+  }
+
+  void Toggle() {
+    if (!Lock())
+      return;
+    if (state_)
+      InterlockedXor(&state_->enabled, 1);
+    else
+      InterlockedXor(&fallback_enabled_, 1);
+    Unlock();
+  }
+
+ private:
+  bool Lock() {
+    if (!mutex_)
+      return true;
+    const DWORD wait = WaitForSingleObject(mutex_, INFINITE);
+    return wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+  }
+
+  void Unlock() {
+    if (mutex_)
+      ReleaseMutex(mutex_);
+  }
+
+  void Open() {
+    fallback_enabled_ = 0;
+    mutex_ = CreateMutexW(nullptr, FALSE, kEffectiveCapsLockMutex);
+    if (!mutex_ || !Lock())
+      return;
+
+    HANDLE mapping = CreateFileMappingW(
+        INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+        sizeof(EffectiveCapsLockState), kEffectiveCapsLockMapping);
+    if (mapping) {
+      state_ = static_cast<EffectiveCapsLockState*>(
+          MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, 0));
+      if (state_) {
+        mapping_ = mapping;
+        if (InterlockedCompareExchange(&state_->initialized, 1, 0) == 0)
+          state_->enabled = 0;
+      } else {
+        CloseHandle(mapping);
+      }
+    }
+    Unlock();
+  }
+
+  EffectiveCapsLockState* state_ = nullptr;
+  HANDLE mapping_ = nullptr;
+  HANDLE mutex_ = nullptr;
+  LONG fallback_enabled_ = 0;
+};
+
+EffectiveCapsLock& SharedEffectiveCapsLock() {
+  static EffectiveCapsLock state;
+  return state;
+}
+}  // namespace
+
+bool GetEffectiveCapsLock() {
+  return SharedEffectiveCapsLock().enabled();
+}
+
+void ToggleEffectiveCapsLock() {
+  SharedEffectiveCapsLock().Toggle();
+}
+
 // ----------------------------------------------------------------------------
 class UIImpl {
  public:

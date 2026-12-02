@@ -9,6 +9,8 @@
 #define IDR_MENU_POPUP                  105
 #define IDI_FULL_SHAPE                  106
 #define IDI_HALF_SHAPE                  107
+#define IDI_CAPS_LOCK_ON                 110
+#define IDI_CAPS_LOCK_OFF                111
 #define IDS_STR_SYSTEM_VERSION_WARNING_CAPTION 300
 #define IDS_STR_SYSTEM_VERSION_WARNING  301
 #define IDS_STR_UNDER_MAINTENANCE       302
@@ -29,7 +31,7 @@
 #define ID_WEASELTRAY_LOGDIR            40016
 
 // Next default values for new objects
-// 
+//
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        104

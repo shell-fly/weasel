@@ -21,6 +21,9 @@ enum ClientCapabilities {
   INLINE_PREEDIT_CAPABLE = 1,
 };
 
+bool GetEffectiveCapsLock();
+void ToggleEffectiveCapsLock();
+
 class UIImpl;
 class UI {
  public:

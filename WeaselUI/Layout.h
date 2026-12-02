@@ -8,6 +8,10 @@ namespace weasel {
 
 const int MAX_CANDIDATES_COUNT = 100;
 const int STATUS_ICON_SIZE = GetSystemMetrics(SM_CXICON);
+const int STATUS_BADGE_SIZE = STATUS_ICON_SIZE / 2;
+const int STATUS_BADGE_GAP = STATUS_ICON_SIZE / 8;
+const int STATUS_GROUP_WIDTH =
+    STATUS_ICON_SIZE + STATUS_BADGE_GAP + STATUS_BADGE_SIZE;
 
 #define IS_FULLSCREENLAYOUT(style)                               \
   (style.layout_type == UIStyle::LAYOUT_VERTICAL_FULLSCREEN ||   \
@@ -34,12 +38,14 @@ class Layout {
   virtual CRect& GetCandidateCommentRect(int id) = 0;
   virtual CRect& GetCandidateRect(int id) = 0;
   virtual CRect& GetStatusIconRect() = 0;
+  virtual CRect& GetStatusBadgeRect() = 0;
   virtual CRect& GetContentRect() = 0;
   virtual CRect& GetPrepageRect() = 0;
   virtual CRect& GetNextpageRect() = 0;
   virtual const TextRange& GetPreeditRange() const = 0;
   virtual bool IsInlinePreedit() const = 0;
   virtual bool ShouldDisplayStatusIcon() const = 0;
+  virtual bool ShouldDisplayStatusBadge() const = 0;
   virtual const IsToRoundStruct& GetRoundInfo(int id) = 0;
   virtual const IsToRoundStruct& GetTextRoundInfo() = 0;
   // Precomputed preedit sub-rectangles for optimization

@@ -4,9 +4,9 @@
 bool ConvertKeyEvent(UINT vkey,
                      KeyInfo kinfo,
                      const LPBYTE keyState,
+                     bool effectiveCapsLock,
                      weasel::KeyEvent& result) {
   const BYTE KEY_DOWN = 0x80;
-  const BYTE TOGGLED = 0x01;
   ibus::Keycode TranslateKeycode(UINT vkey, KeyInfo kinfo);
 
   // set mask
@@ -15,7 +15,7 @@ bool ConvertKeyEvent(UINT vkey,
   if ((keyState[VK_SHIFT] & KEY_DOWN) != 0)
     result.mask |= ibus::SHIFT_MASK;
 
-  if ((keyState[VK_CAPITAL] & TOGGLED) != 0)
+  if (effectiveCapsLock)
     result.mask |= ibus::LOCK_MASK;
 
   if ((keyState[VK_CONTROL] & KEY_DOWN) != 0)
@@ -48,6 +48,7 @@ bool ConvertKeyEvent(UINT vkey,
   memcpy(table, keyState, sizeof(table));
   table[VK_CONTROL] = 0;
   table[VK_MENU] = 0;
+  table[VK_CAPITAL] = effectiveCapsLock ? 0x01 : 0x00;
   int ret = ToUnicodeEx(vkey, UINT(kinfo), table, buf, buf_len, 0, NULL);
   if (ret == 1) {
     result.keycode = UINT(buf[0]);

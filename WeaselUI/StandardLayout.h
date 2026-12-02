@@ -31,12 +31,14 @@ class StandardLayout : public Layout {
   };
   virtual CRect& GetCandidateRect(int id) { return _candidateRects[id]; }
   virtual CRect& GetStatusIconRect() { return _statusIconRect; };
+  virtual CRect& GetStatusBadgeRect() { return _statusBadgeRect; };
   virtual CRect& GetContentRect() { return _contentRect; };
   virtual CRect& GetPrepageRect() { return _prePageRect; };
   virtual CRect& GetNextpageRect() { return _nextPageRect; };
   virtual const TextRange& GetPreeditRange() const { return _range; };
   virtual bool IsInlinePreedit() const;
   virtual bool ShouldDisplayStatusIcon() const;
+  virtual bool ShouldDisplayStatusBadge() const;
 
   virtual const IsToRoundStruct& GetRoundInfo(int id) {
     return _roundInfo[id];
@@ -83,6 +85,7 @@ class StandardLayout : public Layout {
   CRect _candidateTextRects[MAX_CANDIDATES_COUNT];
   CRect _candidateCommentRects[MAX_CANDIDATES_COUNT];
   CRect _statusIconRect;
+  CRect _statusBadgeRect;
   CRect _bgRect;
   CRect _contentRect;
 

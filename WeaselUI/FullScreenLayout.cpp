@@ -3,10 +3,13 @@
 using namespace weasel;
 
 void weasel::FullScreenLayout::DoLayout() {
+  _statusBadgeRect.SetRectEmpty();
   if (_context.empty()) {
     int width = 0, height = 0;
     _UpdateStatusIconLayout(&width, &height);
-    _contentSize.SetSize(_statusIconRect.right, _statusIconRect.bottom);
+    const int contentRight = ShouldDisplayStatusBadge() ? _statusBadgeRect.right
+                                                        : _statusIconRect.right;
+    _contentSize.SetSize(contentRight, _statusIconRect.bottom);
     return;
   }
 

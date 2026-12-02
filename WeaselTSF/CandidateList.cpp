@@ -198,7 +198,9 @@ STDMETHODIMP CCandidateList::FinalizeExactCompositionString() {
   return E_NOTIMPL;
 }
 
-void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
+void CCandidateList::UpdateUI(const Context& ctx,
+                              const Status& status,
+                              bool forceStatusTip) {
   if (_ui->style().inline_preedit) {
     _ui->style().client_caps |= weasel::INLINE_PREEDIT_CAPABLE;
   } else {
@@ -210,7 +212,8 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   // spurious icon every time they switch into the IME.
   const bool mode_changed =
       _has_last_status && (_last_status.ascii_mode != status.ascii_mode ||
-                           _last_status.full_shape != status.full_shape);
+                           _last_status.full_shape != status.full_shape ||
+                           _last_status.caps_lock != status.caps_lock);
   _last_status = status;
   _has_last_status = true;
 
@@ -228,7 +231,7 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     Show(_pbShow);
     return;
   }
-  if (mode_changed) {
+  if (forceStatusTip || mode_changed) {
     _ShowStatusTip();
     return;
   }
@@ -553,17 +556,18 @@ void CCandidateList::_ShowStatusTip() {
        the tip on the text the user is looking at instead of the screen corner.
      */
     const int iconSize = ::GetSystemMetrics(SM_CXICON);
+    const int statusGroupWidth = iconSize + iconSize / 8 + iconSize / 2;
     POINT p;
     RECT rc2;
     HWND h = _GetActiveWnd();
     if (::GetCursorPos(&p) && (p.x != 0 || p.y != 0)) {
-      rc = RECT{p.x - iconSize, p.y - iconSize, p.x, p.y};
+      rc = RECT{p.x - statusGroupWidth, p.y - iconSize, p.x, p.y};
     } else if (h != nullptr && ::GetWindowRect(h, &rc2) &&
                rc2.right > rc2.left) {
-      rc = RECT{rc2.left + iconSize, rc2.top + iconSize,
-                rc2.left + iconSize * 2, rc2.top + iconSize * 2};
+      rc = RECT{rc2.left + statusGroupWidth, rc2.top + iconSize,
+                rc2.left + statusGroupWidth * 2, rc2.top + iconSize * 2};
     } else {
-      rc = RECT{0, 0, iconSize, iconSize};
+      rc = RECT{0, 0, statusGroupWidth, iconSize};
     }
   }
 
@@ -581,8 +585,15 @@ void CCandidateList::_ShowStatusTip() {
   _status_tip = true;
 }
 
-void WeaselTSF::_UpdateUI(const Context& ctx, const Status& status) {
-  _cand->UpdateUI(ctx, status);
+void WeaselTSF::_UpdateUI(const Context& ctx,
+                          const Status& status,
+                          bool forceStatusTip) {
+  Status ui_status = status;
+  ui_status.caps_lock = GetEffectiveCapsLock();
+  _lastUIContext = ctx;
+  _lastUIStatus = status;
+  _hasLastUI = true;
+  _cand->UpdateUI(ctx, ui_status, forceStatusTip);
 }
 
 void WeaselTSF::_StartUI() {
