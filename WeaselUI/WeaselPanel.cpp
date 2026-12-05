@@ -476,10 +476,14 @@ void WeaselPanel::_UpdateHideCandidates() {
   // check if to hide candidates window
   // show tips status, two kind of situation: 1) only aux strings, don't care
   // icon status; 2)only icon(ascii mode switching)
+  // No m_in_server gate: this build raises the status tip inside the host
+  // process (CCandidateList::_ShowStatusTip), and the gate made every host-
+  // side tip fall into hide_candidates -- DoPaint cleared and presented an
+  // empty frame, the "blank Caps tip" measured 2026-12-05 (the tip only
+  // looked right because the server's own copy drew underneath it).
   bool show_tips =
-      m_in_server &&
-      ((!m_ctx.aux.empty() && m_ctx.cinfo.empty() && m_ctx.preedit.empty()) ||
-       (m_ctx.empty() && should_show_icon));
+      (!m_ctx.aux.empty() && m_ctx.cinfo.empty() && m_ctx.preedit.empty()) ||
+      (m_ctx.empty() && should_show_icon);
   // show schema menu status: schema_id == L".default"
   bool show_schema_menu = m_status.schema_id == L".default";
   bool margin_negative =
