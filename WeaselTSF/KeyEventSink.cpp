@@ -185,7 +185,7 @@ BOOL WeaselTSF::_InitPreservedKey() {
 		_tfClientId,
 		GUID_IME_MODE_PRESERVED_KEY,
 		&preservedKeyImeMode, L"", 0);
-	
+
 	return SUCCEEDED(hr);
 #endif
 }
