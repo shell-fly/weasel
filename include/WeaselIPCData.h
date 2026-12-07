@@ -241,8 +241,10 @@ struct UIStyle {
   bool ascii_tip_follow_cursor;
   // Status tip drawn next to the caret when ascii/full-half mode changes.
   // status_alpha is the icon opacity in 0..255; status_persistent keeps the
-  // tip up until composition starts or the window loses focus, instead of
-  // hiding it after show_notifications_time.
+  // tip up until composition starts or Esc dismisses it, instead of hiding it
+  // after show_notifications_time. A focus switch hides it and focus return
+  // re-raises it (2026-12-07 semantics; the old "loses focus ends it" reading
+  // is what made users report the tip "disappears and never comes back").
   int status_alpha;
   bool status_persistent;
   // How long a non-persistent status tip stays up, in ms. Carried in the style

@@ -32,6 +32,19 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
     return;
   }
 
+  /* Esc 一次性退场状态提示：常驻 tip 在焦点切回时会复活(RestoreStatusTip)，
+     组字与模式切换又会改动用户状态；这条不改任何状态的退场出口是 harness
+     脏面板清理与用户"暂时别挡我"共用的设计出口。仅 tip 正在显示时吃掉这次
+     按下，其余场合 Escape 照旧直达应用与引擎；本次的 key-up 不再有关联
+     状态，按普通按键放行即可。 */
+  if (wParam == VK_ESCAPE) {
+    KeyInfo kinfo(lParam);
+    if (!kinfo.isKeyUp && _cand->DismissStatusTip()) {
+      *pfEaten = TRUE;
+      return;
+    }
+  }
+
   weasel::KeyEvent ke;
   GetKeyboardState(_lpbKeyState);
   const bool effectiveCapsLock = weasel::GetEffectiveCapsLock();
@@ -52,9 +65,12 @@ void WeaselTSF::_ProcessKeyEvent(WPARAM wParam, LPARAM lParam, BOOL* pfEaten) {
 }
 
 STDMETHODIMP WeaselTSF::OnSetFocus(BOOL fForeground) {
-  if (fForeground)
+  if (fForeground) {
     m_client.FocusIn();
-  else {
+    // The cross-process return path: the tip window was destroyed when this
+    // app lost the foreground; a persistent one belongs back now.
+    _cand->RestoreStatusTip();
+  } else {
     m_client.FocusOut();
     _AbortComposition();
   }

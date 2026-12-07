@@ -56,6 +56,14 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   void DestroyAll();
   void StartUI();
   void EndUI();
+  // Re-raise a persistent status tip whose window was torn down by a focus
+  // switch. Called from the focus-in funnels; a no-op unless a persistent tip
+  // was up when the window went away.
+  void RestoreStatusTip();
+  // Retire a shown persistent tip without touching ascii / Caps state (the
+  // Esc exit). Returns false when no tip is on screen, so the caller leaves
+  // the key to the application.
+  bool DismissStatusTip();
 
   com_ptr<ITfContext> GetContextDocument();
   bool GetIsReposition() {
@@ -108,6 +116,9 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   RECT _last_input_pos = {};
   bool _has_input_pos = false;
   bool _status_tip = false;
+  // A persistent tip stood here when the last focus-out destroyed the window;
+  // the next focus-in puts it back. Cleared when composition takes the window.
+  bool _tip_pending_restore = false;
 
   com_ptr<ITfContext> _pContextDocument;
 };

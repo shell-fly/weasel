@@ -226,8 +226,10 @@ void CCandidateList::UpdateUI(const Context& ctx,
 
   if (status.composing) {
     // Composition takes the window back; a lingering tip must not sit in the
-    // area where the preedit is drawn.
+    // area where the preedit is drawn. The focus-restore debt dies with it:
+    // after typing the tip is gone by design, not by accident.
     _status_tip = false;
+    _tip_pending_restore = false;
     Show(_pbShow);
     return;
   }
@@ -523,6 +525,7 @@ void CCandidateList::_ShowStatusTip() {
        mismatched UIStyle payload (old server, new dll) can still deliver a
        garbage mode, hence the numeric zero staying a switch of its own. */
     _status_tip = false;
+    _tip_pending_restore = false;
     Show(FALSE);
     return;
   }
@@ -583,6 +586,42 @@ void CCandidateList::_ShowStatusTip() {
   else
     _ui->ShowWithTimeout(static_cast<size_t>(ms));
   _status_tip = true;
+  // Remember the debt: a focus switch runs Destroy() regardless of the
+  // EndUI exemption (measured 2026-12-06: switching to the taskbar killed
+  // the tip for good and switching back raised nothing until the next mode
+  // flip). Only a persistent tip is worth restoring.
+  _tip_pending_restore = style.status_persistent;
+}
+
+void CCandidateList::RestoreStatusTip() {
+  /* Consume the flag before doing anything: both focus sinks can fire for a
+     single switch and _ShowStatusTip calls Show(TRUE) itself, so a re-entrant
+     second visit must not raise a second tip. */
+  if (!_tip_pending_restore)
+    return;
+  _tip_pending_restore = false;
+  if (_last_status.composing)
+    return;
+  // The insertion point may have moved while we were away; make
+  // _ShowStatusTip ask the host again instead of trusting the cache. In
+  // mouse mode the panel recomputes the anchor from the live pointer anyway.
+  _has_input_pos = false;
+  _ShowStatusTip();
+}
+
+bool CCandidateList::DismissStatusTip() {
+  /* Esc retires the persistent tip without changing any mode state -- the
+     other exits (composition, a Shift flip) each alter what the user set.
+     The focus-return debt must die here too, otherwise the next focus
+     switch would raise the tip straight back (RestoreStatusTip). A hidden
+     panel is not on screen to dismiss: report failure and leave the
+     keypress to the application. */
+  if (!_status_tip || !_ui->IsShown())
+    return false;
+  _status_tip = false;
+  _tip_pending_restore = false;
+  Show(FALSE);
+  return true;
 }
 
 void WeaselTSF::_UpdateUI(const Context& ctx,
@@ -606,6 +645,9 @@ void WeaselTSF::_EndUI() {
 
 void WeaselTSF::_ShowUI() {
   _cand->Show(TRUE);
+  // A destroyed tip is not made visible by Show(); give the persistent one
+  // its window back on the same funnel (same-process document focus switch).
+  _cand->RestoreStatusTip();
 }
 
 void WeaselTSF::_HideUI() {
