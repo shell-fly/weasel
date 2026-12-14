@@ -287,6 +287,12 @@ program_files:
   File "data\opencc\*.json"
   File "data\opencc\*.ocd*"
 
+  ; 本仓 preset 补丁（语境模型配置 grammar/language、命令词库、样式），
+  ; 先装到 $INSTDIR\preset，安装末尾再复制到当前用户 %APPDATA%\Rime 使部署即生效
+  SetOutPath $INSTDIR\preset
+  File /nonfatal "preset\*.custom.yaml"
+  File /nonfatal "preset\*.txt"
+
   SetOutPath $INSTDIR
 
   ; test /T flag for zh_TW locale
@@ -313,6 +319,12 @@ program_files:
   WriteRegDWORD HKLM "${REG_UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${REG_UNINST_KEY}" "NoRepair" 1
   WriteUninstaller "$INSTDIR\uninstall.exe"
+
+  ; 把 preset 补丁铺到当前用户配置目录（grammar/language、命令词库开关、样式），
+  ; 随后 WeaselDeployer 会编译这些 custom.yaml，实现装完即用免手动 deploy
+  SetShellVarContext current
+  CreateDirectory "$APPDATA\Rime"
+  CopyFiles /SILENT "$INSTDIR\preset\*" "$APPDATA\Rime"
 
   ; run as user...
   IfSilent deploy_silently

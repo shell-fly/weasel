@@ -28,6 +28,7 @@ compile_commands.json
 /output/data/opencc/
 /output/data/*.yaml
 /output/data/*.gram
+/output/preset/
 /output/archives
 /include/glog
 /include/rime*.h
